@@ -37,7 +37,7 @@ export default function DifferenceText() {
       {/* Subtle animated red background glow */}
       <motion.div
         aria-hidden="true"
-        className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[65%] h-[55%] rounded-full bg-red-600 blur-[55px]"
+        className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[75%] h-[55%] rounded-full bg-red-700 blur-[55px]"
         animate={
           reducedMotion
             ? { opacity: 0.45, scale: 1 }
@@ -57,7 +57,7 @@ export default function DifferenceText() {
         viewBox="0 0 1000 250"
         role="img"
         aria-labelledby="difference-title"
-        className="relative z-10 block h-auto w-full min-w-0 overflow-visible"
+        className="analog-tv-glitch relative z-10 block h-auto w-full min-w-0 overflow-visible"
       >
         <title id="difference-title">Difference</title>
 
@@ -140,14 +140,20 @@ export default function DifferenceText() {
             initial={{ pathLength: 0, opacity: 0 }}
             whileInView={{ pathLength: 1, opacity: 0.9 }}
             viewport={{ once: true }}
-            transition={{ duration: reducedMotion ? 0 : 0.45, delay: 0.45 }}
+            transition={{
+              duration: reducedMotion ? 0 : 0.45,
+              delay: 0.45,
+            }}
           />
           <motion.path
             d="M580 165 C635 35 708 51 670 106 S624 196 715 197"
             initial={{ pathLength: 0, opacity: 0 }}
             whileInView={{ pathLength: 1, opacity: 0.9 }}
             viewport={{ once: true }}
-            transition={{ duration: reducedMotion ? 0 : 0.5, delay: 0.65 }}
+            transition={{
+              duration: reducedMotion ? 0 : 0.5,
+              delay: 0.65,
+            }}
           />
         </g>
 
@@ -156,7 +162,10 @@ export default function DifferenceText() {
           initial={reducedMotion ? false : { opacity: 0, y: -25, rotate: -8 }}
           whileInView={{ opacity: 1, y: 0, rotate: -5 }}
           viewport={{ once: true }}
-          transition={{ duration: reducedMotion ? 0 : 0.3, delay: 0.2 }}
+          transition={{
+            duration: reducedMotion ? 0 : 0.3,
+            delay: 0.2,
+          }}
         >
           <path
             d="M245 46 L321 28 L346 171 L278 195 L242 166 Z"
@@ -248,7 +257,7 @@ export default function DifferenceText() {
           />
         </motion.g>
 
-        {/* First F — rigid, architectural letter */}
+        {/* First F — rigid, architectural ivory lettering */}
         <motion.g
           className="glitch-letter"
           initial={
@@ -278,7 +287,7 @@ export default function DifferenceText() {
           />
         </motion.g>
 
-        {/* Second F — loud, torn orange paint */}
+        {/* Second F — angular orange-and-ivory architectural lettering */}
         <motion.g
           className="glitch-letter"
           initial={
@@ -292,216 +301,271 @@ export default function DifferenceText() {
                   scale: 1.6,
                 }
           }
-          animate={{ opacity: 1, x: 0, y: 0, rotate: -4, scale: 1 }}
+          animate={{ opacity: 1, x: 0, y: 0, rotate: 2, scale: 1 }}
           transition={letterTransition(3)}
-          style={{ transformOrigin: "364px 122px" }}
+          style={{ transformOrigin: "322px 120px" }}
         >
+          {/* Main F silhouette */}
           <path
-            d="M320 78 L402 52 L382 78 L344 92 L379 91 L365 111 L339 120 L370 117 L353 139 L331 143 L350 156 L322 174 L334 148 L308 151 L327 128 L304 126 L323 104 L303 103 Z"
+            d="M282 57 L354 57 L348 80 L309 80 L307 108 L339 108 L333 130 L305 130 L301 173 L277 180 Z"
             fill="url(#orange-ink)"
             filter="url(#rough-ink)"
           />
+
+          {/* Ivory edge, giving the letter a printed, layered look */}
           <path
-            d="M316 98 L359 81 M324 121 L365 105 M322 144 L349 135"
+            d="M286 62 L347 62 L344 69 L302 69 L300 114 L332 114"
             fill="none"
-            stroke="#FFB17A"
+            stroke="#FFF0DC"
+            strokeWidth="2.5"
+            strokeLinejoin="round"
+          />
+
+          {/* Scratched ink details */}
+          <path
+            d="M290 73 L337 73 M286 119 L322 119 M286 151 L300 145"
+            fill="none"
+            stroke="#6E2927"
             strokeWidth="2"
             opacity=".8"
           />
+
           <path
-            d="M311 105 L302 112 L313 114 M350 162 L360 154"
+            d="M279 163 L270 174 L284 170 M342 83 L354 76"
             fill="none"
-            stroke="#F45B35"
+            stroke="#FFBE85"
             strokeWidth="3"
-          />
-        </motion.g>
-
-        {/* R — tall, elegant serif */}
-        <motion.g
-          className="glitch-letter"
-          initial={
-            reducedMotion
-              ? false
-              : {
-                  opacity: 0,
-                  x: impacts[4].x,
-                  y: impacts[4].y,
-                  rotate: impacts[4].rotate,
-                  scaleY: 1.5,
-                }
-          }
-          animate={{ opacity: 1, x: 0, y: 0, rotate: -1, scale: 1 }}
-          transition={letterTransition(4)}
-          style={{ transformOrigin: "451px 120px" }}
-        >
-          <text
-            x="379"
-            y="164"
-            fontFamily="Bodoni MT, Didot, Georgia, serif"
-            fontSize="168"
-            fontWeight="400"
-            fill="url(#ivory-ink)"
-          >
-            R
-          </text>
-          <path
-            d="M398 57 L417 51 L434 67 L449 53 L443 78"
-            fill="none"
-            stroke="#F5EADD"
-            strokeWidth="1.5"
-            opacity=".8"
-          />
-        </motion.g>
-
-        {/* E — thin outlined editorial letter */}
-        <motion.g
-          className="glitch-letter"
-          initial={
-            reducedMotion
-              ? false
-              : {
-                  opacity: 0,
-                  x: impacts[5].x,
-                  y: impacts[5].y,
-                  rotate: impacts[5].rotate,
-                  scale: 1.4,
-                }
-          }
-          animate={{ opacity: 1, x: 0, y: 0, rotate: 0, scale: 1 }}
-          transition={letterTransition(5)}
-          style={{ transformOrigin: "526px 120px" }}
-        >
-          <text
-            x="462"
-            y="159"
-            fontFamily="Arial, sans-serif"
-            fontSize="143"
-            fontWeight="200"
-            fill="none"
-            stroke="#F4E7D3"
-            strokeWidth="1.8"
-          >
-            E
-          </text>
-          <path
-            d="M470 91 L509 91 M471 124 L499 124 M471 153 L512 153"
-            stroke="#2B2330"
-            strokeWidth="3"
-            opacity=".8"
-          />
-        </motion.g>
-
-        {/* N — textured slab */}
-        <motion.g
-          className="glitch-letter"
-          initial={
-            reducedMotion
-              ? false
-              : {
-                  opacity: 0,
-                  x: impacts[6].x,
-                  y: impacts[6].y,
-                  rotate: impacts[6].rotate,
-                  scale: 1.5,
-                }
-          }
-          animate={{ opacity: 1, x: 0, y: 0, rotate: 2, scale: 1 }}
-          transition={letterTransition(6)}
-          style={{ transformOrigin: "596px 120px" }}
-        >
-          <text
-            x="516"
-            y="165"
-            fontFamily="Impact, Haettenschweiler, sans-serif"
-            fontSize="148"
-            fontWeight="900"
-            fill="#D5CEC2"
-            filter="url(#rough-ink)"
-          >
-            N
-          </text>
-          <path
-            d="M547 73 L563 87 L573 111 M602 75 L615 91 L627 111 M551 147 L564 159"
-            fill="none"
-            stroke="#817A78"
-            strokeWidth="2"
-          />
-        </motion.g>
-
-        {/* C — oversized, curved, expressive */}
-        <motion.g
-          className="glitch-letter"
-          initial={
-            reducedMotion
-              ? false
-              : {
-                  opacity: 0,
-                  x: impacts[7].x,
-                  y: impacts[7].y,
-                  rotate: impacts[7].rotate,
-                  scale: 1.7,
-                }
-          }
-          animate={{ opacity: 1, x: 0, y: 0, rotate: -5, scale: 1 }}
-          transition={letterTransition(7)}
-          style={{ transformOrigin: "708px 120px" }}
-        >
-          <text
-            x="620"
-            y="169"
-            fontFamily="Georgia, serif"
-            fontSize="183"
-            fontWeight="400"
-            fill="url(#ivory-ink)"
-            filter="url(#rough-ink)"
-          >
-            C
-          </text>
-          <path
-            d="M726 61 C687 40 656 70 651 106 C645 137 662 160 686 171"
-            stroke="#F45B35"
-            strokeWidth="5"
-            fill="none"
             strokeLinecap="round"
           />
-          <path
-            d="M732 67 L748 53 L740 75 M662 167 L650 181 L671 177"
-            stroke="#F45B35"
-            strokeWidth="3"
-            fill="none"
-          />
         </motion.g>
 
-        {/* Final E — sharp painted exit */}
-        <motion.g
-          className="glitch-letter"
-          initial={
-            reducedMotion
-              ? false
-              : {
-                  opacity: 0,
-                  x: impacts[8].x,
-                  y: impacts[8].y,
-                  rotate: impacts[8].rotate,
-                  scale: 1.7,
-                }
-          }
-          animate={{ opacity: 1, x: 0, y: 0, rotate: -4, scale: 1 }}
-          transition={letterTransition(8)}
-          style={{ transformOrigin: "819px 120px" }}
-        >
-          <path
-            d="M752 80 L843 47 L824 71 L778 88 L820 86 L805 105 L775 116 L814 113 L796 134 L771 140 L789 153 L753 174 L770 145 L747 145 L766 124 L746 122 L766 101 L746 101 Z"
-            fill="url(#orange-ink)"
-            filter="url(#rough-ink)"
-          />
-          <path
-            d="M761 97 L810 78 M758 121 L802 105 M758 143 L787 135"
-            fill="none"
-            stroke="#FFC08B"
-            strokeWidth="2"
-          />
-        </motion.g>
+        {/* Shift the remaining letters right to make room for the second F */}
+        <g transform="translate(42 0)">
+          {/* E — loud, torn orange paint */}
+          <motion.g
+            className="glitch-letter"
+            initial={
+              reducedMotion
+                ? false
+                : {
+                    opacity: 0,
+                    x: impacts[4].x,
+                    y: impacts[4].y,
+                    rotate: impacts[4].rotate,
+                    scale: 1.6,
+                  }
+            }
+            animate={{ opacity: 1, x: 0, y: 0, rotate: -4, scale: 1 }}
+            transition={letterTransition(4)}
+            style={{ transformOrigin: "364px 122px" }}
+          >
+            <path
+              d="M320 78 L402 52 L382 78 L344 92 L379 91 L365 111 L339 120 L370 117 L353 139 L331 143 L350 156 L322 174 L334 148 L308 151 L327 128 L304 126 L323 104 L303 103 Z"
+              fill="url(#orange-ink)"
+              filter="url(#rough-ink)"
+            />
+            <path
+              d="M316 98 L359 81 M324 121 L365 105 M322 144 L349 135"
+              fill="none"
+              stroke="#FFB17A"
+              strokeWidth="2"
+              opacity=".8"
+            />
+            <path
+              d="M311 105 L302 112 L313 114 M350 162 L360 154"
+              fill="none"
+              stroke="#F45B35"
+              strokeWidth="3"
+            />
+          </motion.g>
+
+          {/* R — tall, elegant serif */}
+          <motion.g
+            className="glitch-letter"
+            initial={
+              reducedMotion
+                ? false
+                : {
+                    opacity: 0,
+                    x: impacts[5].x,
+                    y: impacts[5].y,
+                    rotate: impacts[5].rotate,
+                    scaleY: 1.5,
+                  }
+            }
+            animate={{ opacity: 1, x: 0, y: 0, rotate: -1, scale: 1 }}
+            transition={letterTransition(5)}
+            style={{ transformOrigin: "451px 120px" }}
+          >
+            <text
+              x="379"
+              y="164"
+              fontFamily="Bodoni MT, Didot, Georgia, serif"
+              fontSize="168"
+              fontWeight="400"
+              fill="url(#ivory-ink)"
+            >
+              R
+            </text>
+            <path
+              d="M398 57 L417 51 L434 67 L449 53 L443 78"
+              fill="none"
+              stroke="#F5EADD"
+              strokeWidth="1.5"
+              opacity=".8"
+            />
+          </motion.g>
+
+          {/* E — thin outlined editorial letter */}
+          <motion.g
+            className="glitch-letter"
+            initial={
+              reducedMotion
+                ? false
+                : {
+                    opacity: 0,
+                    x: impacts[6].x,
+                    y: impacts[6].y,
+                    rotate: impacts[6].rotate,
+                    scale: 1.4,
+                  }
+            }
+            animate={{ opacity: 1, x: 0, y: 0, rotate: 0, scale: 1 }}
+            transition={letterTransition(6)}
+            style={{ transformOrigin: "526px 120px" }}
+          >
+            <text
+              x="462"
+              y="159"
+              fontFamily="Arial, sans-serif"
+              fontSize="143"
+              fontWeight="200"
+              fill="none"
+              stroke="#F4E7D3"
+              strokeWidth="1.8"
+            >
+              E
+            </text>
+            <path
+              d="M470 91 L509 91 M471 124 L499 124 M471 153 L512 153"
+              stroke="#2B2330"
+              strokeWidth="3"
+              opacity=".8"
+            />
+          </motion.g>
+
+          {/* N — textured slab */}
+          <motion.g
+            className="glitch-letter"
+            initial={
+              reducedMotion
+                ? false
+                : {
+                    opacity: 0,
+                    x: impacts[7].x,
+                    y: impacts[7].y,
+                    rotate: impacts[7].rotate,
+                    scale: 1.5,
+                  }
+            }
+            animate={{ opacity: 1, x: 0, y: 0, rotate: 2, scale: 1 }}
+            transition={letterTransition(7)}
+            style={{ transformOrigin: "596px 120px" }}
+          >
+            <text
+              x="516"
+              y="165"
+              fontFamily="Impact, Haettenschweiler, sans-serif"
+              fontSize="148"
+              fontWeight="900"
+              fill="#D5CEC2"
+              filter="url(#rough-ink)"
+            >
+              N
+            </text>
+            <path
+              d="M547 73 L563 87 L573 111 M602 75 L615 91 L627 111 M551 147 L564 159"
+              fill="none"
+              stroke="#817A78"
+              strokeWidth="2"
+            />
+          </motion.g>
+
+          {/* C — oversized, curved, expressive */}
+          <motion.g
+            className="glitch-letter"
+            initial={
+              reducedMotion
+                ? false
+                : {
+                    opacity: 0,
+                    x: impacts[8].x,
+                    y: impacts[8].y,
+                    rotate: impacts[8].rotate,
+                    scale: 1.7,
+                  }
+            }
+            animate={{ opacity: 1, x: 0, y: 0, rotate: -5, scale: 1 }}
+            transition={letterTransition(8)}
+            style={{ transformOrigin: "708px 120px" }}
+          >
+            <text
+              x="620"
+              y="169"
+              fontFamily="Georgia, serif"
+              fontSize="183"
+              fontWeight="400"
+              fill="url(#ivory-ink)"
+              filter="url(#rough-ink)"
+            >
+              C
+            </text>
+            <path
+              d="M726 61 C687 40 656 70 651 106 C645 137 662 160 686 171"
+              stroke="#F45B35"
+              strokeWidth="5"
+              fill="none"
+              strokeLinecap="round"
+            />
+            <path
+              d="M732 67 L748 53 L740 75 M662 167 L650 181 L671 177"
+              stroke="#F45B35"
+              strokeWidth="3"
+              fill="none"
+            />
+          </motion.g>
+
+          {/* Final E — sharp painted exit */}
+          <motion.g
+            className="glitch-letter"
+            initial={
+              reducedMotion
+                ? false
+                : {
+                    opacity: 0,
+                    x: impacts[9].x,
+                    y: impacts[9].y,
+                    rotate: impacts[9].rotate,
+                    scale: 1.7,
+                  }
+            }
+            animate={{ opacity: 1, x: 0, y: 0, rotate: -4, scale: 1 }}
+            transition={letterTransition(9)}
+            style={{ transformOrigin: "819px 120px" }}
+          >
+            <path
+              d="M752 80 L843 47 L824 71 L778 88 L820 86 L805 105 L775 116 L814 113 L796 134 L771 140 L789 153 L753 174 L770 145 L747 145 L766 124 L746 122 L766 101 L746 101 Z"
+              fill="url(#orange-ink)"
+              filter="url(#rough-ink)"
+            />
+            <path
+              d="M761 97 L810 78 M758 121 L802 105 M758 143 L787 135"
+              fill="none"
+              stroke="#FFC08B"
+              strokeWidth="2"
+            />
+          </motion.g>
+        </g>
 
         {/* Crown — thin chalk-like outline */}
         <motion.path
