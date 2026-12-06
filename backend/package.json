@@ -7,11 +7,8 @@
     "build": "tsc",
     "start": "tsx src/server.ts",
     "seed": "tsx src/seeds/index.ts",
-    "seed:students": "tsx src/seeds/student.seed.ts",
-    "test": "vitest",
-    "test:run": "vitest run",
-    "test:watch": "vitest",
-    "test:coverage": "vitest run --coverage"
+    "seed:students": "tsx src/seeds/student.seed.ts"
+
   },
   "keywords": [],
   "author": "",
