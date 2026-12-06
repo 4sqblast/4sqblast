@@ -9,6 +9,7 @@ const links = [
   { label: "Home", href: "/" },
   { label: "Connect", href: "/connect" },
   { label: "Ministries", href: "/ministries" },
+    { label: "Sunday School", href: "/sundayschool" },
 ];
 
 export default function Navbar() {

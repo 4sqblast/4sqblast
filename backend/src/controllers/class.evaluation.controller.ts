@@ -7,8 +7,8 @@ export const getClassEvaluation = async (
   next: NextFunction,
 ) => {
   try {
-    const { evaluationId } = req.body;
-
+    const evaluationId = String(req.query.evaluationId || "");
+    
     const evaluation =
       await classEvaluationService.getClassEvaluation(evaluationId);
 
@@ -27,8 +27,7 @@ export const scoreClassEvaluation = async (
   next: NextFunction,
 ) => {
   try {
-    const result =
-      await classEvaluationService.scoreClassEvaluation(req.body);
+    const result = await classEvaluationService.scoreClassEvaluation(req.body);
 
     return res.status(200).json({
       message: "Class evaluation scored successfully",

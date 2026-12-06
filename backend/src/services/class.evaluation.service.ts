@@ -44,7 +44,7 @@ export const getClassEvaluation = async (evaluationId: string) => {
       .lean(),
   ]);
 
-  // 3. Fetch options for all objective questions
+  // 3. Fetch options, including whether each option is correct
   const objectiveQuestionIds = objectiveQuestions.map(
     (question) => question._id,
   );
@@ -52,23 +52,30 @@ export const getClassEvaluation = async (evaluationId: string) => {
   const options = await Option.find({
     objectiveQuestion: { $in: objectiveQuestionIds },
   })
-    .select("_id text objectiveQuestion")
+    .select("_id text objectiveQuestion correct")
     .lean();
 
-  //4. Shuffle objective questions and their options
+  // 4. Attach options and determine the answer selection type
   const questionsWithOptions = shuffleArray(
-    objectiveQuestions.map((question) => ({
-      ...question,
-      options: shuffleArray(
-        options.filter(
-          (option) =>
-            option.objectiveQuestion.toString() === question._id.toString(),
-        ),
-      ),
-    })),
+    objectiveQuestions.map((question) => {
+      const questionOptions = options.filter(
+        (option) =>
+          option.objectiveQuestion.toString() === question._id.toString(),
+      );
+
+      const correctOptionCount = questionOptions.filter(
+        (option) => option.isCorrect === true,
+      ).length;
+
+      return {
+        ...question,
+        options: shuffleArray(questionOptions),
+        answerType: correctOptionCount === 1 ? "single" : "multiple",
+      };
+    }),
   );
 
-  // Shuffle theory questions too
+  // 5. Shuffle theory questions
   const shuffledTheoryQuestions = shuffleArray(theoryQuestions);
 
   return {

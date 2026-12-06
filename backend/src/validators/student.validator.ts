@@ -9,5 +9,4 @@ export const createStudentSchema = z.object({
   status: z.string().trim().min(1, "status is required"),
 });
 
-
 export type CreateStudentData = z.infer<typeof createStudentSchema>;

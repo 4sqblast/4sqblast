@@ -1,7 +1,8 @@
 import { Request, Response, NextFunction } from "express";
-
-import { createStudentProgressSchema } from "../validators/student.progress.validator";
-
+import {
+  createStudentProgressSchema,
+  updateStudentProgressSchema,
+} from "../validators/student.progress.validator";
 import * as studentProgressService from "../services/student.progress.services";
 
 export const getNextClass = async (
@@ -10,19 +11,16 @@ export const getNextClass = async (
   next: NextFunction,
 ) => {
   try {
-    const { phone } = req.body;
-
-    const progress = await studentProgressService.getNextClass(phone);
-
-    if (progress.type === "error") {
-      return res.status(404).json({
-        message: progress.message,
-      });
+    const phone = String(req.body.phone || "").trim();
+    if (!phone) {
+      return res.status(400).json({ message: "Phone number is required" });
     }
 
-    return res.status(200).json({
-      data: progress,
-    });
+    const progress = await studentProgressService.getNextClass(phone);
+    if (progress.type === "error") {
+      return res.status(404).json({ message: progress.message });
+    }
+    return res.status(200).json({ data: progress });
   } catch (err) {
     next(err);
   }
@@ -35,7 +33,6 @@ export const createStudentProgress = async (
 ) => {
   try {
     const validatedData = createStudentProgressSchema.parse(req.body);
-
     const studentProgress =
       await studentProgressService.createStudentProgress(validatedData);
 
@@ -54,7 +51,15 @@ export const getStudentFullRecord = async (
   next: NextFunction,
 ) => {
   try {
-    const { studentPhoneNumber } = req.body;
+    const studentPhoneNumber = String(
+      req.query.studentPhoneNumber || "",
+    ).trim();
+
+    if (!studentPhoneNumber) {
+      return res.status(400).json({
+        message: "Student phone number is required",
+      });
+    }
 
     const studentRecord =
       await studentProgressService.getStudentFullRecord(studentPhoneNumber);
@@ -74,9 +79,9 @@ export const updateStudentProgress = async (
   next: NextFunction,
 ) => {
   try {
-    const result = await studentProgressService.updateStudentProgress(
-      req.body,
-    );
+    const validatedData = updateStudentProgressSchema.parse(req.body);
+    const result =
+      await studentProgressService.updateStudentProgress(validatedData);
 
     return res.status(200).json({
       message: result.message,

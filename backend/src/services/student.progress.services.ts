@@ -1,24 +1,24 @@
 import { Types } from "mongoose";
-
 import Student from "../models/student.model";
 import Topic from "../models/attendance/topic.model";
 import ClassEvaluation from "../models/assessment/class.evaluation.model";
 import StudentProgress from "../models/attendance/student.progress.model";
-import Class from "../models/attendance/class.model";
 import Teacher from "../models/attendance/teacher.model";
+import {
+  CreateStudentProgressData,
+  UpdateStudentProgressData,
+} from "../validators/student.progress.validator";
 
 interface TeacherInfo {
   _id: Types.ObjectId;
   name: string;
   image?: string;
 }
-
 interface ClassInfo {
   _id: Types.ObjectId;
   title: string;
   teachers: TeacherInfo[];
 }
-
 interface ProgressItem {
   type: "topic" | "test";
   id: string;
@@ -26,162 +26,124 @@ interface ProgressItem {
   position: number;
   class: ClassInfo;
 }
-
 type ProgressResponse =
   | ProgressItem
-  | {
-      type: "completed";
-      message: string;
-    }
-  | {
-      type: "error";
-      message: string;
-    };
+  | { type: "completed"; message: string }
+  | { type: "error"; message: string };
+
+const classPopulate = {
+  path: "class",
+  select: "title teachers",
+  populate: { path: "teachers", select: "name image" },
+};
 
 export const getNextClass = async (
   phone: string,
 ): Promise<ProgressResponse> => {
-  // 1. Find student using phone number
   const student = await Student.findOne({ phone }).select("_id");
+  if (!student) return { type: "error", message: "Student not found" };
 
-  if (!student) {
-    return {
-      type: "error",
-      message: "Student not found",
-    };
-  }
-
-  // 2. Get all completed progress records
-  const studentProgress = await StudentProgress.find({
+  const completedProgress = await StudentProgress.find({
     student: student._id,
     completed: true,
   })
     .populate<{ item: { position: number } | null }>("item", "position")
     .lean();
 
-  // 3. Get all topics and class evaluations
-  const populateClass = {
-    path: "class",
-    select: "title teachers",
-    populate: {
-      path: "teachers",
-      select: "name image",
-    },
-  };
-
   const [topics, evaluations] = await Promise.all([
     Topic.find()
       .select("_id title position class")
-      .populate<{
-        class: ClassInfo | null;
-      }>(populateClass)
+      .populate(classPopulate)
       .lean(),
-
     ClassEvaluation.find()
       .select("_id title position class")
-      .populate<{
-        class: ClassInfo | null;
-      }>(populateClass)
+      .populate(classPopulate)
       .lean(),
   ]);
 
-  // 4. Combine topics and evaluations into one ordered list
   const curriculum: ProgressItem[] = [
     ...topics
-      .filter((topic) => topic.class !== null)
-      .map((topic) => ({
+      .filter((item) => item.class)
+      .map((item) => ({
         type: "topic" as const,
-        id: topic._id.toString(),
-        name: topic.title,
-        position: topic.position,
-        class: topic.class as ClassInfo,
+        id: item._id.toString(),
+        name: item.title,
+        position: item.position,
+        class: item.class as unknown as ClassInfo,
       })),
-
     ...evaluations
-      .filter((evaluation) => evaluation.class !== null)
-      .map((evaluation) => ({
+      .filter((item) => item.class)
+      .map((item) => ({
         type: "test" as const,
-        id: evaluation._id.toString(),
-        name: evaluation.title,
-        position: evaluation.position,
-        class: evaluation.class as ClassInfo,
+        id: item._id.toString(),
+        name: item.title,
+        position: item.position,
+        class: item.class as unknown as ClassInfo,
       })),
   ].sort((a, b) => a.position - b.position);
 
-  // 5. Check if curriculum exists
   if (!curriculum.length) {
-    return {
-      type: "completed",
-      message: "No curriculum available",
-    };
+    return { type: "completed", message: "No curriculum available" };
   }
+  if (!completedProgress.length) return curriculum[0]!;
 
-  // 6. If student has no progress, return first item
-  if (!studentProgress.length) {
-    return curriculum[0]!;
-  }
-
-  // 7. Find the highest position in student's progress
-  const highestPosition = studentProgress.reduce((highest, progress) => {
-    const item = progress.item;
-
-    if (!item) return highest;
-
-    return Math.max(highest, item.position);
+  const highestPosition = completedProgress.reduce((highest, record) => {
+    return record.item ? Math.max(highest, record.item.position) : highest;
   }, 0);
 
-  // 8. Find the next available item
-  const nextItem = curriculum.find((item) => item.position > highestPosition);
-
-  // 9. Return next item or completion
-  if (!nextItem) {
-    return {
+  const next = curriculum.find((item) => item.position > highestPosition);
+  return (
+    next ?? {
       type: "completed",
       message: "You have completed the curriculum",
-    };
-  }
-
-  return nextItem;
+    }
+  );
 };
-
-interface CreateStudentProgressData {
-  studentPhoneNumber: string;
-  itemId: string;
-  completed: boolean;
-}
 
 export const createStudentProgress = async (
   data: CreateStudentProgressData,
 ) => {
-  // 1. Find student
   const student = await Student.findOne({
     phone: data.studentPhoneNumber,
   }).select("_id");
+  if (!student) throw new Error("Student not found");
 
-  if (!student) {
-    throw new Error("Student not found");
-  }
-
-  // 2. Check whether item is a Topic
-  let itemType: "Topic" | "ClassEvaluation" | null = null;
-
-  const topic = await Topic.findById(data.itemId).select("_id");
-
-  if (topic) {
-    itemType = "Topic";
-  } else {
-    // 3. Check whether item is a ClassEvaluation
-    const evaluation = await ClassEvaluation.findById(data.itemId).select(
-      "_id",
-    );
-
-    if (evaluation) {
-      itemType = "ClassEvaluation";
+  // This endpoint records topic attendance only. Evaluations are completed
+  // exclusively by the scoreClassEvaluation endpoint.
+  const topic = await Topic.findById(data.itemId).select("_id class");
+  if (!topic) {
+    const evaluationExists = await ClassEvaluation.exists({ _id: data.itemId });
+    if (evaluationExists) {
+      throw new Error(
+        "Evaluations must be completed through the scoring endpoint",
+      );
     }
+    throw new Error("Topic not found");
   }
 
-  if (!itemType) {
-    throw new Error("Topic or evaluation not found");
+  let teacherObjectId: Types.ObjectId | undefined;
+
+  if (data.completed) {
+    if (!data.teacherId || !Types.ObjectId.isValid(data.teacherId)) {
+      throw new Error("A valid teacher is required to record topic attendance");
+    }
+
+    const topicWithClass = await Topic.findById(data.itemId)
+      .populate<{
+        class: { teachers: Types.ObjectId[] } | null;
+      }>("class", "teachers")
+      .select("class");
+    const assignedTeacherIds = topicWithClass?.class?.teachers ?? [];
+
+    const teacher = await Teacher.findOne({
+      $and: [{ _id: data.teacherId }, { _id: { $in: assignedTeacherIds } }],
+    }).select("_id");
+
+    // Verify membership against the topic's class (rather than trusting the client).
+    if (!teacher) {
+      throw new Error("Selected teacher is not assigned to this topic's class");
+    }
+    teacherObjectId = teacher._id;
   }
 
   const update = data.completed
@@ -189,22 +151,19 @@ export const createStudentProgress = async (
         $set: {
           completed: true,
           completedAt: new Date(),
+          teacher: teacherObjectId,
         },
       }
     : {
-        $set: {
-          completed: false,
-        },
-        $unset: {
-          completedAt: 1,
-        },
+        $set: { completed: false },
+        $unset: { completedAt: 1, teacher: 1 },
       };
-  // 4. Create progress
-  const progress = await StudentProgress.findOneAndUpdate(
+
+  return StudentProgress.findOneAndUpdate(
     {
       student: student._id,
       item: data.itemId,
-      itemType,
+      itemType: "Topic",
     },
     update,
     {
@@ -213,50 +172,31 @@ export const createStudentProgress = async (
       runValidators: true,
       setDefaultsOnInsert: true,
     },
-  );
-
-  return progress;
+  ).populate("teacher", "name image");
 };
 
 export const getStudentFullRecord = async (studentPhoneNumber: string) => {
-  // 1. Find student
-  const existingStudent = await Student.findOne({
-    phone: studentPhoneNumber,
-  }).lean();
-
-  if (!existingStudent) {
+  const student = await Student.findOne({ phone: studentPhoneNumber }).lean();
+  if (!student)
     throw new Error("A student with this phone number doesn't exist");
-  }
-
-  // 2. Fetch all topics, evaluations and student progress
-  const populateClass = {
-    path: "class",
-    select: "title teachers",
-    populate: {
-      path: "teachers",
-      select: "name image",
-    },
-  };
 
   const [topics, evaluations, progress] = await Promise.all([
     Topic.find()
       .select("_id title position class")
-      .populate(populateClass)
+      .populate(classPopulate)
       .lean(),
-
     ClassEvaluation.find()
       .select("_id title position class")
-      .populate(populateClass)
+      .populate(classPopulate)
       .lean(),
-
-    StudentProgress.find({
-      student: existingStudent._id,
-    })
-      .select("_id item itemType completed completedAt")
+    StudentProgress.find({ student: student._id })
+      .select(
+        "_id item itemType teacher completed completedAt evaluationPassed evaluationScore",
+      )
+      .populate("teacher", "name image")
       .lean(),
   ]);
 
-  // 3. Map student progress for easy lookup
   const progressMap = new Map(
     progress.map((record) => [
       `${record.itemType}:${record.item.toString()}`,
@@ -264,71 +204,56 @@ export const getStudentFullRecord = async (studentPhoneNumber: string) => {
     ]),
   );
 
-  // 4. Combine topics and evaluations
   const curriculum = [
     ...topics
-      .filter((topic) => topic.class)
-      .map((topic) => {
-        const studentProgress = progressMap.get(
-          `Topic:${topic._id.toString()}`,
-        );
-
+      .filter((item) => item.class)
+      .map((item) => {
+        const record = progressMap.get(`Topic:${item._id.toString()}`);
         return {
           type: "topic" as const,
-          _id: topic._id,
-          name: topic.title,
-          position: topic.position,
-          class: topic.class,
-          completed: studentProgress?.completed ?? false,
-          studentProgress: studentProgress
+          _id: item._id,
+          name: item.title,
+          position: item.position,
+          class: item.class,
+          completed: record?.completed ?? false,
+          studentProgress: record
             ? {
-                _id: studentProgress._id,
-                completed: studentProgress.completed,
-                completedAt: studentProgress.completedAt,
+                _id: record._id,
+                completed: record.completed,
+                completedAt: record.completedAt,
+                teacher: record.teacher ?? null,
               }
             : null,
         };
       }),
-
     ...evaluations
-      .filter((evaluation) => evaluation.class)
-      .map((evaluation) => {
-        const studentProgress = progressMap.get(
-          `ClassEvaluation:${evaluation._id.toString()}`,
+      .filter((item) => item.class)
+      .map((item) => {
+        const record = progressMap.get(
+          `ClassEvaluation:${item._id.toString()}`,
         );
-
         return {
           type: "test" as const,
-          _id: evaluation._id,
-          name: evaluation.title,
-          position: evaluation.position,
-          class: evaluation.class,
-          completed: studentProgress?.completed ?? false,
-          studentProgress: studentProgress
+          _id: item._id,
+          name: item.title,
+          position: item.position,
+          class: item.class,
+          completed: record?.completed ?? false,
+          studentProgress: record
             ? {
-                _id: studentProgress._id,
-                completed: studentProgress.completed,
-                completedAt: studentProgress.completedAt,
+                _id: record._id,
+                completed: record.completed,
+                completedAt: record.completedAt,
+                evaluationPassed: record.evaluationPassed,
+                evaluationScore: record.evaluationScore,
               }
             : null,
         };
       }),
   ].sort((a, b) => a.position - b.position);
 
-  // 5. Return complete student record
-  return {
-    student: existingStudent,
-    curriculum,
-  };
+  return { student, curriculum };
 };
-
-interface UpdateStudentProgressData {
-  studentPhoneNumber: string;
-  progress: {
-    progressId: string;
-    completed: boolean;
-  }[];
-}
 
 export const updateStudentProgress = async (
   data: UpdateStudentProgressData,
@@ -336,11 +261,9 @@ export const updateStudentProgress = async (
   const student = await Student.findOne({
     phone: data.studentPhoneNumber,
   }).select("_id");
+  if (!student) throw new Error("Student not found");
 
-  if (!student) {
-    throw new Error("Student not found");
-  }
-
+  // Student corrections are restricted to existing Topic attendance.
   const updates = data.progress.map(({ progressId, completed }) => ({
     updateOne: {
       filter: {
@@ -349,21 +272,12 @@ export const updateStudentProgress = async (
         itemType: "Topic" as const,
       },
       update: completed
-        ? {
-            $set: {
-              completed: true,
-              completedAt: new Date(),
-            },
-          }
-        : {
-            $set: { completed: false },
-            $unset: { completedAt: 1 },
-          },
+        ? { $set: { completed: true, completedAt: new Date() } }
+        : { $set: { completed: false }, $unset: { completedAt: 1 } },
     },
   }));
 
   const result = await StudentProgress.bulkWrite(updates);
-
   return {
     message: "Student progress updated successfully",
     matchedCount: result.matchedCount,
