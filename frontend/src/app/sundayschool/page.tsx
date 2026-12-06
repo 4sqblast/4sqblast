@@ -898,7 +898,7 @@ export default function AttendancePage() {
           animate={{ opacity: 1, y: 0 }}
           className="mb-9 flex items-center justify-between"
         >
-          <div className="flex items-center gap-3 px-3">
+          <div className="flex items-center gap-3 px-2">
             <motion.div
               whileHover={{ rotate: -5, scale: 1.05 }}
               className="flex h-12 w-12 items-center justify-center rounded-2xl bg-purple-950 text-red-400 shadow-lg shadow-slate-900/10"
