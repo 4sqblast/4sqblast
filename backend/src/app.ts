@@ -8,9 +8,11 @@ import { errorHandler } from "./middleware/error.middleware";
 
 const app = express();
 
+const ORIGIN = process.env.ORIGIN || "http://localhost:3000";
+
 app.use(
   cors({
-    origin: "http://localhost:3000",
+    origin: `${ORIGIN}`,
     credentials: true,
   }),
 );

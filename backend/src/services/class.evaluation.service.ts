@@ -52,7 +52,7 @@ export const getClassEvaluation = async (evaluationId: string) => {
   const options = await Option.find({
     objectiveQuestion: { $in: objectiveQuestionIds },
   })
-    .select("_id text objectiveQuestion correct")
+    .select("_id text objectiveQuestion isCorrect")
     .lean();
 
   // 4. Attach options and determine the answer selection type
@@ -66,6 +66,7 @@ export const getClassEvaluation = async (evaluationId: string) => {
       const correctOptionCount = questionOptions.filter(
         (option) => option.isCorrect === true,
       ).length;
+
 
       return {
         ...question,
