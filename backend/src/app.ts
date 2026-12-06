@@ -1,0 +1,23 @@
+import express from "express";
+import cors from "cors";
+
+import studentRoutes from "./routes/student.route";
+import studentProgressRoutes from "./routes/student.progress.route";
+import classEvaluationRoutes from "./routes/class.evaluation.routes";
+import { errorHandler } from "./middleware/error.middleware";
+
+const app = express();
+
+app.use(
+  cors({
+    origin: "http://localhost:3000",
+    credentials: true,
+  }),
+);
+app.use(express.json());
+app.use("/student", studentRoutes);
+app.use("/student/progress", studentProgressRoutes);
+app.use("/class/evaluation", classEvaluationRoutes);
+app.use(errorHandler);
+
+export default app;

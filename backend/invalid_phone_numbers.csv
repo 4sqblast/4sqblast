@@ -1,0 +1,48 @@
+row,raw_phone,reason
+59,70403888514,Unexpected phone number length: 11
+70,903864368,Unexpected phone number length: 9
+79,70608598,Unexpected phone number length: 8
+86,O8168150421,Contains invalid characters: O8168150421
+95,O8091621727,Contains invalid characters: O8091621727
+98,-,Contains invalid characters: -
+99,-,Contains invalid characters: -
+191,None,Contains invalid characters: None
+203,O9130781545,Contains invalid characters: O9130781545
+309,903075729,Unexpected phone number length: 9
+357,902927001,Unexpected phone number length: 9
+463,904134366103,Unexpected phone number length: 12
+563,07p11579161,Contains invalid characters: 07p11579161
+574,911061307,Unexpected phone number length: 9
+768,Nil,Contains invalid characters: Nil
+828,911415678,Unexpected phone number length: 9
+886,704487447,Unexpected phone number length: 9
+911,70889699498,Unexpected phone number length: 11
+934,Nil,Contains invalid characters: Nil
+943,Nil,Contains invalid characters: Nil
+1533,903140644,Unexpected phone number length: 9
+1599,810261180,Unexpected phone number length: 9
+1602,701435492,Unexpected phone number length: 9
+1682,,Empty phone number
+1702,90403835723,Unexpected phone number length: 11
+1794,812067190,Unexpected phone number length: 9
+1822,912846842,Unexpected phone number length: 9
+1954,704667902,Unexpected phone number length: 9
+2011,703318215,Unexpected phone number length: 9
+2017,913,Unexpected phone number length: 3
+2030,23409053842135,Unexpected phone number length: 14
+2046,814660429,Unexpected phone number length: 9
+2105,23409053842135,Unexpected phone number length: 14
+2156,810593546,Unexpected phone number length: 9
+2170,916176237,Unexpected phone number length: 9
+2364,706417869,Unexpected phone number length: 9
+2380,90224435556,Unexpected phone number length: 11
+2415,81243053807,Unexpected phone number length: 11
+2421,810927996,Unexpected phone number length: 9
+2675,70403864633,Unexpected phone number length: 11
+2736,90010171006,Unexpected phone number length: 11
+2856,70435793388,Unexpected phone number length: 11
+2912,913889224,Unexpected phone number length: 9
+3222,917799991,Unexpected phone number length: 9
+3329,913889224,Unexpected phone number length: 9
+3380,81384447479,Unexpected phone number length: 11
+3404,81252936497,Unexpected phone number length: 11
