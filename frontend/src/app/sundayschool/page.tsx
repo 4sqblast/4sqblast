@@ -246,7 +246,7 @@ function PrimaryButton({
       whileHover={!disabled && !loading ? { y: -2 } : undefined}
       whileTap={!disabled && !loading ? { scale: 0.98 } : undefined}
       transition={spring}
-      className={`flex w-full items-center justify-center gap-2 rounded-2xl bg-orange-600 px-5 py-4 text-sm font-bold text-white shadow-lg shadow-orange-600/15 transition-colors hover:bg-orange-700 disabled:cursor-not-allowed disabled:opacity-50 disabled:shadow-none ${className}`}
+      className={`flex w-full items-center justify-center gap-2 rounded-2xl bg-red-700 px-5 py-4 text-sm font-bold text-white shadow-lg shadow-orange-600/15 transition-colors hover:bg-orange-700 disabled:cursor-not-allowed disabled:opacity-50 disabled:shadow-none ${className}`}
     >
       {loading ? <Spinner size={18} /> : children}
     </motion.button>
@@ -898,10 +898,10 @@ export default function AttendancePage() {
           animate={{ opacity: 1, y: 0 }}
           className="mb-9 flex items-center justify-between"
         >
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-3 px-3">
             <motion.div
               whileHover={{ rotate: -5, scale: 1.05 }}
-              className="flex h-12 w-12 items-center justify-center rounded-2xl bg-purple-950 text-orange-400 shadow-lg shadow-slate-900/10"
+              className="flex h-12 w-12 items-center justify-center rounded-2xl bg-purple-950 text-red-400 shadow-lg shadow-slate-900/10"
             >
               <GraduationCap size={26} />
             </motion.div>
@@ -1071,11 +1071,11 @@ export default function AttendancePage() {
                           <div className="absolute -right-10 -top-16 h-52 w-52 rounded-full border-[35px] border-orange-500/10" />
 
                           <div className="relative">
-                            <div className="mb-7 flex h-14 w-14 items-center justify-center rounded-2xl bg-orange-500 text-white shadow-lg shadow-orange-500/20">
+                            <div className="mb-7 flex h-14 w-14 items-center justify-center rounded-2xl bg-red-700 text-white shadow-lg shadow-orange-500/20">
                               <GraduationCap size={30} />
                             </div>
 
-                            <p className="text-[10px] font-bold uppercase tracking-[0.25em] text-orange-400">
+                            <p className="text-[10px] font-bold uppercase tracking-[0.25em] text-red-700">
                               WELCOME BACK
                             </p>
 
