@@ -16,10 +16,18 @@ app.use(
     credentials: true,
   }),
 );
+
 app.use(express.json());
+
+// Health check endpoint for Render cron job
+app.get("/health", (_req, res) => {
+  res.status(200).send("Ok");
+});
+
 app.use("/student", studentRoutes);
 app.use("/student/progress", studentProgressRoutes);
 app.use("/class/evaluation", classEvaluationRoutes);
+
 app.use(errorHandler);
 
 export default app;
