@@ -4,14 +4,34 @@ const API_BASE_URL =
 export const API_ENDPOINTS = {
   getNextClass: `${API_BASE_URL}/student/progress/get/nextclass`,
   createStudent: `${API_BASE_URL}/student/create`,
+  getTeachers: `${API_BASE_URL}/student/teachers`,
   createProgress: `${API_BASE_URL}/student/progress/create`,
   getStudentFullRecord: `${API_BASE_URL}/student/progress/get`,
   updateStudentProgress: `${API_BASE_URL}/student/progress/update`,
   getClassEvaluation: `${API_BASE_URL}/class/evaluation/get`,
   scoreClassEvaluation: `${API_BASE_URL}/class/evaluation/score`,
+  adminLogin: `${API_BASE_URL}/admin/login`,
+  adminVerify: `${API_BASE_URL}/admin/verify`,
+  adminAttendanceLock: `${API_BASE_URL}/admin/attendance/lock`,
+  adminAttendanceStats: `${API_BASE_URL}/admin/attendance/stats`,
+  adminToggleEvaluation: (id: string) =>
+    `${API_BASE_URL}/admin/evaluation/${id}/lock`,
+  adminEvaluations: `${API_BASE_URL}/admin/evaluations`,
+  adminEvaluationById: (id: string) =>
+    `${API_BASE_URL}/admin/evaluation/${id}`,
+  adminStudents: `${API_BASE_URL}/admin/students`,
+  adminAttendanceRequests: `${API_BASE_URL}/admin/attendance-requests`,
+  adminResolveAttendanceRequest: (id: string) =>
+    `${API_BASE_URL}/admin/attendance-requests/${id}/resolve`,
+  adminEvaluationRetakeRequests: `${API_BASE_URL}/admin/evaluation-retake-requests`,
+  adminResolveEvaluationRetakeRequest: (id: string) =>
+    `${API_BASE_URL}/admin/evaluation-retake-requests/${id}/resolve`,
+  adminStudentTestSheet: (studentId: string, evaluationId: string) =>
+    `${API_BASE_URL}/admin/student-test-sheet/${studentId}/${evaluationId}`,
+  studentRequestEvaluationRetake: `${API_BASE_URL}/student/evaluation-retake-request`,
 };
 
-interface ApiError {
+export interface ApiError {
   message?: string;
 }
 

@@ -4,6 +4,10 @@ import Topic from "../models/attendance/topic.model";
 import ClassEvaluation from "../models/assessment/class.evaluation.model";
 import StudentProgress from "../models/attendance/student.progress.model";
 import Teacher from "../models/attendance/teacher.model";
+import AttendanceLock from "../models/attendance/attendance.lock.model";
+import ClassAttendance from "../models/attendance/class.attendance.model";
+import AttendanceRequest from "../models/attendance/attendance.request.model";
+import EvaluationRetakeRequest from "../models/attendance/evaluation.retake.request.model";
 import {
   CreateStudentProgressData,
   UpdateStudentProgressData,
@@ -100,6 +104,17 @@ export const getNextClass = async (
   );
 };
 
+const startOfDay = (d: Date = new Date()) => {
+  const date = new Date(d);
+  date.setHours(0, 0, 0, 0);
+  return date;
+};
+
+const waveFor = (d: Date = new Date()): "first" | "second" => {
+  // First service = before noon, second service = noon or later.
+  return d.getHours() < 12 ? "first" : "second";
+};
+
 export const createStudentProgress = async (
   data: CreateStudentProgressData,
 ) => {
@@ -109,7 +124,7 @@ export const createStudentProgress = async (
   if (!student) throw new Error("Student not found");
 
   // This endpoint records topic attendance only. Evaluations are completed
-  // exclusively by the scoreClassEvaluation endpoint.
+  // exclusively by the scoring endpoint.
   const topic = await Topic.findById(data.itemId).select("_id class");
   if (!topic) {
     const evaluationExists = await ClassEvaluation.exists({ _id: data.itemId });
@@ -121,6 +136,53 @@ export const createStudentProgress = async (
     throw new Error("Topic not found");
   }
 
+  const topicWithClass = await Topic.findById(data.itemId)
+    .populate<{ class: { _id: Types.ObjectId; title: string } | null }>(
+      "class",
+      "_id title",
+    )
+    .select("class");
+  const classId = topicWithClass?.class?._id;
+  if (!classId) {
+    throw new Error("Topic is not assigned to a class");
+  }
+
+  const today = startOfDay();
+  const wave = waveFor();
+
+  // Attendance lock: when locked, no new attendance may be recorded unless the
+  // student already has an approved request for this class/date/wave.
+  const lock = await AttendanceLock.findOne().lean();
+  const isLocked = lock?.isLocked === true;
+
+  let approvedRequest: any = null;
+  if (isLocked) {
+    approvedRequest = await AttendanceRequest.findOne({
+      student: student._id,
+      class: classId,
+      date: today,
+      wave,
+      status: "approved",
+    }).lean();
+    if (!approvedRequest) {
+      throw new Error(
+        "Attendance is currently locked. Please contact an admin to unlock it.",
+      );
+    }
+  }
+
+  // One class per Sunday per wave: if the student already attended a class
+  // today in this wave, this is an extra attempt that needs admin approval.
+  const alreadyAttended = await StudentProgress.exists({
+    student: student._id,
+    itemType: "Topic",
+    completed: true,
+    completedAt: {
+      $gte: today,
+      $lt: new Date(today.getTime() + 24 * 60 * 60 * 1000),
+    },
+  });
+
   let teacherObjectId: Types.ObjectId | undefined;
 
   if (data.completed) {
@@ -128,22 +190,39 @@ export const createStudentProgress = async (
       throw new Error("A valid teacher is required to record topic attendance");
     }
 
-    const topicWithClass = await Topic.findById(data.itemId)
-      .populate<{
-        class: { teachers: Types.ObjectId[] } | null;
-      }>("class", "teachers")
-      .select("class");
-    const assignedTeacherIds = topicWithClass?.class?.teachers ?? [];
+    const teacher = await Teacher.findById(data.teacherId).select("_id");
 
-    const teacher = await Teacher.findOne({
-      $and: [{ _id: data.teacherId }, { _id: { $in: assignedTeacherIds } }],
-    }).select("_id");
-
-    // Verify membership against the topic's class (rather than trusting the client).
+    // Any existing teacher may be selected. This allows a student to record
+    // attendance with a teacher outside their own class in rare cases.
     if (!teacher) {
-      throw new Error("Selected teacher is not assigned to this topic's class");
+      throw new Error("Selected teacher not found");
     }
     teacherObjectId = teacher._id;
+  }
+
+  // If this is an extra attempt (already attended today this wave) and there is
+  // no approved request, create a pending request and refuse to record.
+  if (data.completed && alreadyAttended && !approvedRequest) {
+    const existingRequest = await AttendanceRequest.findOne({
+      student: student._id,
+      class: classId,
+      date: today,
+      wave,
+    });
+
+    if (!existingRequest) {
+      await AttendanceRequest.create({
+        student: student._id,
+        class: classId,
+        date: today,
+        wave,
+        status: "pending",
+      });
+    }
+
+    throw new Error(
+      "You have already attended a class today. An admin approval request has been created for this additional class.",
+    );
   }
 
   const update = data.completed
@@ -159,7 +238,7 @@ export const createStudentProgress = async (
         $unset: { completedAt: 1, teacher: 1 },
       };
 
-  return StudentProgress.findOneAndUpdate(
+  const progress = await StudentProgress.findOneAndUpdate(
     {
       student: student._id,
       item: data.itemId,
@@ -173,6 +252,22 @@ export const createStudentProgress = async (
       setDefaultsOnInsert: true,
     },
   ).populate("teacher", "name image");
+
+  // Record aggregate class attendance for stats (only on fresh completion).
+  if (data.completed && !alreadyAttended && !approvedRequest) {
+    await ClassAttendance.findOneAndUpdate(
+      { class: classId, date: today, wave },
+      {
+        $setOnInsert: { class: classId, date: today, wave },
+        $inc: { studentCount: 1 },
+        $addToSet: { students: student._id },
+        $set: { teacher: teacherObjectId },
+      },
+      { upsert: true, new: true },
+    );
+  }
+
+  return progress;
 };
 
 export const getStudentFullRecord = async (studentPhoneNumber: string) => {
@@ -191,7 +286,7 @@ export const getStudentFullRecord = async (studentPhoneNumber: string) => {
       .lean(),
     StudentProgress.find({ student: student._id })
       .select(
-        "_id item itemType teacher completed completedAt evaluationPassed evaluationScore",
+        "_id item itemType teacher completed completedAt evaluationPassed evaluationScore questionResults",
       )
       .populate("teacher", "name image")
       .lean(),
@@ -246,6 +341,7 @@ export const getStudentFullRecord = async (studentPhoneNumber: string) => {
                 completedAt: record.completedAt,
                 evaluationPassed: record.evaluationPassed,
                 evaluationScore: record.evaluationScore,
+                questionResults: record.questionResults ?? null,
               }
             : null,
         };
@@ -283,4 +379,49 @@ export const updateStudentProgress = async (
     matchedCount: result.matchedCount,
     modifiedCount: result.modifiedCount,
   };
+};
+
+export const requestEvaluationRetake = async (
+  studentPhoneNumber: string,
+  evaluationId: string,
+) => {
+  const student = await Student.findOne({
+    phone: studentPhoneNumber,
+  }).select("_id");
+  if (!student) throw new Error("Student not found");
+
+  const evaluation = await ClassEvaluation.findById(evaluationId).select(
+    "_id title",
+  );
+  if (!evaluation) throw new Error("Evaluation not found");
+
+  // Only allow a retake request if the student already has an attempt.
+  const existingAttempt = await StudentProgress.findOne({
+    student: student._id,
+    item: evaluationId,
+    itemType: "ClassEvaluation",
+  }).lean();
+
+  if (!existingAttempt) {
+    throw new Error("You have not attempted this evaluation yet.");
+  }
+
+  // Avoid duplicate pending requests.
+  const existing = await EvaluationRetakeRequest.findOne({
+    student: student._id,
+    evaluation: evaluationId,
+  });
+
+  if (existing) {
+    throw new Error("A retake request for this evaluation already exists.");
+  }
+
+  const retakeRequest = await EvaluationRetakeRequest.create({
+    student: student._id,
+    evaluation: evaluationId,
+    date: new Date(),
+    status: "pending",
+  });
+
+  return retakeRequest;
 };

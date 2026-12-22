@@ -1,7 +1,12 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { AnimatePresence, motion, useReducedMotion, Variants } from "framer-motion";
+import {
+  AnimatePresence,
+  motion,
+  useReducedMotion,
+  Variants,
+} from "framer-motion";
 import {
   ArrowLeft,
   ArrowRight,
@@ -154,12 +159,23 @@ interface EvaluationResult {
     percentage: number;
   };
   passed: boolean;
+  questionResults: QuestionResult[];
   studentProgress: {
     _id: string;
     completed: boolean;
     evaluationPassed: boolean;
     evaluationScore: number;
   };
+}
+
+interface QuestionResult {
+  questionId: string;
+  type: "objective" | "theory";
+  correct: boolean;
+  score: number;
+  maxScore: number;
+  selectedOptionIds?: string[];
+  submittedAnswer?: string;
 }
 
 type Stage = "phone" | "signup" | "attendance" | "completed";
@@ -169,7 +185,7 @@ type ActiveView = "next-class" | "full-record";
 // ANIMATION CONFIGURATION
 // --------------------------------------------------
 
-const pageVariants:Variants = {
+const pageVariants: Variants = {
   hidden: { opacity: 0, y: 16 },
   visible: {
     opacity: 1,
@@ -192,7 +208,7 @@ const staggerContainer = {
   },
 };
 
-const staggerItem:Variants = {
+const staggerItem: Variants = {
   hidden: { opacity: 0, y: 18 },
   visible: {
     opacity: 1,
@@ -422,7 +438,8 @@ export default function AttendancePage() {
   const [firstname, setFirstname] = useState("");
   const [lastname, setLastname] = useState("");
   const [address, setAddress] = useState("");
-  const [dob, setDob] = useState("");
+  const [dobMonth, setDobMonth] = useState("");
+  const [dobDay, setDobDay] = useState("");
   const [status, setStatus] = useState("Student");
 
   const [nextClass, setNextClass] = useState<ProgressItem | null>(null);
@@ -452,6 +469,9 @@ export default function AttendancePage() {
   const [evaluationSubmitting, setEvaluationSubmitting] = useState(false);
   const [showEvaluation, setShowEvaluation] = useState(false);
 
+  const [allTeachers, setAllTeachers] = useState<Teacher[]>([]);
+  const [teachersLoading, setTeachersLoading] = useState(false);
+
   const [objectiveAnswers, setObjectiveAnswers] = useState<
     Record<string, string[]>
   >({});
@@ -462,6 +482,10 @@ export default function AttendancePage() {
 
   const [evaluationResult, setEvaluationResult] =
     useState<EvaluationResult | null>(null);
+
+  const [retakeRequestStatus, setRetakeRequestStatus] = useState<
+    "idle" | "pending" | "approved" | "rejected" | null
+  >(null);
 
   // --------------------------------------------------
   // FETCH NEXT ACTIVITY
@@ -557,7 +581,7 @@ export default function AttendancePage() {
           lastname: lastname.trim(),
           phone: phone.trim(),
           address: address.trim(),
-          dob,
+          dob: `${dobMonth.padStart(2, "0")}-${dobDay.padStart(2, "0")}`,
           status: status.trim(),
         }),
       });
@@ -607,6 +631,28 @@ export default function AttendancePage() {
       setAttendanceLoading(false);
     }
   };
+
+  const loadTeachers = useCallback(async () => {
+    if (allTeachers.length) return;
+    setTeachersLoading(true);
+    try {
+      const response = await apiRequest<{
+        message: string;
+        data: Teacher[];
+      }>(API_ENDPOINTS.getTeachers, { method: "GET" });
+      setAllTeachers(response.data);
+    } catch {
+      // Non-fatal: fall back to the class teachers already on nextClass.
+    } finally {
+      setTeachersLoading(false);
+    }
+  }, [allTeachers.length]);
+
+  useEffect(() => {
+    if (nextClass?.type === "topic") {
+      void loadTeachers();
+    }
+  }, [nextClass?.type, loadTeachers]);
 
   // --------------------------------------------------
   // FULL STUDENT RECORD
@@ -721,6 +767,26 @@ export default function AttendancePage() {
   const startEvaluation = async () => {
     if (!nextClass || nextClass.type !== "test") return;
 
+    // If the student previously failed this evaluation, they need an approved
+    // retake request before they can start again.
+    if (
+      evaluationResult &&
+      !evaluationResult.passed &&
+      retakeRequestStatus !== "approved"
+    ) {
+      if (retakeRequestStatus === "pending") {
+        setError("Your retake request is pending admin approval.");
+        return;
+      }
+      if (retakeRequestStatus === "rejected") {
+        setError("Your retake request was rejected. Please contact an admin.");
+        return;
+      }
+      // No request yet: create one.
+      await requestEvaluationRetake();
+      return;
+    }
+
     setEvaluationLoading(true);
     setError("");
 
@@ -741,11 +807,35 @@ export default function AttendancePage() {
       setObjectiveAnswers({});
       setTheoryAnswers({});
       setEvaluationResult(null);
+      setRetakeRequestStatus(null);
       setShowEvaluation(true);
     } catch (err) {
       setError((err as ApiError).message || "Unable to load evaluation.");
     } finally {
       setEvaluationLoading(false);
+    }
+  };
+
+  const requestEvaluationRetake = async () => {
+    if (!phone || !nextClass) return;
+    setLoading(true);
+    setError("");
+    try {
+      await apiRequest(API_ENDPOINTS.studentRequestEvaluationRetake, {
+        method: "POST",
+        body: JSON.stringify({
+          studentPhoneNumber: phone,
+          evaluationId: nextClass.id,
+        }),
+      });
+      setRetakeRequestStatus("pending");
+      setSuccess(
+        "Retake request submitted. An admin must approve it before you can retake the test.",
+      );
+    } catch (err) {
+      setError((err as ApiError).message || "Unable to submit retake request.");
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -824,7 +914,8 @@ export default function AttendancePage() {
     setFirstname("");
     setLastname("");
     setAddress("");
-    setDob("");
+    setDobMonth("");
+    setDobDay("");
 
     setNextClass(null);
     setStudentRecord(null);
@@ -1194,13 +1285,41 @@ export default function AttendancePage() {
                             placeholder="Student"
                           />
 
-                          <Field
-                            label="Date of birth"
-                            type="date"
-                            value={dob}
-                            onChange={setDob}
-                            max={new Date().toISOString().slice(0, 10)}
-                          />
+                          <div>
+                            <label className="mb-2 block text-xs font-bold text-slate-700">
+                              Date of birth (day & month)
+                            </label>
+                            <div className="grid gap-3 sm:grid-cols-2">
+                              <select
+                                value={dobMonth}
+                                onChange={(e) => setDobMonth(e.target.value)}
+                                className="w-full rounded-2xl border border-slate-200 px-4 py-3.5 text-sm text-slate-800 outline-none transition focus:border-orange-500 focus:ring-4 focus:ring-orange-500/10 bg-white"
+                              >
+                                <option value="">Month</option>
+                                {[...Array(12)].map((_, i) => i + 1).map((m) => (
+                                  <option
+                                    key={m}
+                                    value={String(m).padStart(2, "0")}
+                                  >
+                                    {String(m).padStart(2, "0")}
+                                  </option>
+                                ))}
+                              </select>
+
+                              <select
+                                value={dobDay}
+                                onChange={(e) => setDobDay(e.target.value)}
+                                className="w-full rounded-2xl border border-slate-200 px-4 py-3.5 text-sm text-slate-800 outline-none transition focus:border-orange-500 focus:ring-4 focus:ring-orange-500/10 bg-white"
+                              >
+                                <option value="">Day</option>
+                                {[...Array(31)].map((_, i) => i + 1).map((d) => (
+                                  <option key={d} value={String(d).padStart(2, "0")}>
+                                    {String(d).padStart(2, "0")}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                          </div>
 
                           <PrimaryButton
                             type="submit"
@@ -1209,7 +1328,8 @@ export default function AttendancePage() {
                               !firstname.trim() ||
                               !lastname.trim() ||
                               !address.trim() ||
-                              !dob
+                              !dobMonth ||
+                              !dobDay
                             }
                           >
                             Create student account
@@ -1372,6 +1492,12 @@ export default function AttendancePage() {
                             Teacher
                           </label>
 
+                          <p className="text-[10px] text-slate-400 mb-2">
+                            Select the teacher who actually taught this topic. A
+                            teacher outside your class may be selected in rare
+                            cases.
+                          </p>
+
                           <select
                             value={selectedTeacherId}
                             onChange={(e) =>
@@ -1381,11 +1507,38 @@ export default function AttendancePage() {
                           >
                             <option value="">Select the teacher</option>
 
-                            {nextClass.class.teachers?.map((teacher) => (
-                              <option key={teacher._id} value={teacher._id}>
-                                {teacher.name}
-                              </option>
-                            ))}
+                            {nextClass.class.teachers?.length ? (
+                              <optgroup label="Class teachers">
+                                {nextClass.class.teachers.map((teacher) => (
+                                  <option
+                                    key={teacher._id}
+                                    value={teacher._id}
+                                  >
+                                    {teacher.name}
+                                  </option>
+                                ))}
+                              </optgroup>
+                            ) : null}
+
+                            {allTeachers.length ? (
+                              <optgroup label="Other teachers">
+                                {allTeachers
+                                  .filter(
+                                    (t) =>
+                                      !nextClass.class.teachers?.some(
+                                        (ct) => ct._id === t._id,
+                                      ),
+                                  )
+                                  .map((teacher) => (
+                                    <option
+                                      key={teacher._id}
+                                      value={teacher._id}
+                                    >
+                                      {teacher.name}
+                                    </option>
+                                  ))}
+                              </optgroup>
+                            ) : null}
                           </select>
                         </div>
 
@@ -1925,6 +2078,121 @@ export default function AttendancePage() {
                           </p>
                         </div>
 
+                        {/* QUESTION REVIEW */}
+                        <div className="mt-8 rounded-3xl bg-slate-50 p-7">
+                          <SectionLabel>QUESTION REVIEW</SectionLabel>
+
+                          <p className="mt-2 text-xs text-slate-500">
+                            See which questions you got right and which need
+                            work. Answers are not revealed.
+                          </p>
+
+                          <div className="mt-5 space-y-3">
+                            {evaluation.objectiveQuestions.map((question) => {
+                              const result =
+                                evaluationResult.questionResults.find(
+                                  (r) =>
+                                    r.questionId === question._id &&
+                                    r.type === "objective",
+                                ) ?? null;
+
+                              const selectedOptionTexts = result
+                                ? (result.selectedOptionIds
+                                    ?.map(
+                                      (id) =>
+                                        question.options.find(
+                                          (o) => o._id === id,
+                                        )?.text,
+                                    )
+                                    .filter(Boolean) ?? [])
+                                : [];
+
+                              return (
+                                <div
+                                  key={question._id}
+                                  className="flex items-center justify-between gap-3 p-3 rounded-2xl border border-slate-200 bg-white"
+                                >
+                                  <div className="flex-1">
+                                    <p className="text-sm font-medium text-slate-800">
+                                      {question.question}
+                                    </p>
+                                    <p className="text-[10px] text-slate-400">
+                                      Objective ·{" "}
+                                      {result?.score ?? 0}/{result?.maxScore ??
+                                        1} mark
+                                    </p>
+                                    {selectedOptionTexts.length ? (
+                                      <p className="mt-1 text-xs text-slate-500">
+                                        You selected:{" "}
+                                        {selectedOptionTexts.join(", ")}
+                                      </p>
+                                    ) : (
+                                      <p className="mt-1 text-xs text-slate-500">
+                                        No selection
+                                      </p>
+                                    )}
+                                  </div>
+                                  <span
+                                    className={`text-xs font-bold rounded-full px-2.5 py-0.5 ${
+                                      result?.correct
+                                        ? "bg-emerald-100 text-emerald-700"
+                                        : "bg-red-50 text-red-600"
+                                    }`}
+                                  >
+                                    {result?.correct ? "Correct" : "Incorrect"}
+                                  </span>
+                                </div>
+                              );
+                            })}
+
+                            {evaluation.theoryQuestions.map((question) => {
+                              const result =
+                                evaluationResult.questionResults.find(
+                                  (r) =>
+                                    r.questionId === question._id &&
+                                    r.type === "theory",
+                                ) ?? null;
+
+                              return (
+                                <div
+                                  key={question._id}
+                                  className="flex items-center justify-between gap-3 p-3 rounded-2xl border border-slate-200 bg-white"
+                                >
+                                  <div className="flex-1">
+                                    <p className="text-sm font-medium text-slate-800">
+                                      {question.question}
+                                    </p>
+                                    <p className="text-[10px] text-slate-400">
+                                      Theory ·{" "}
+                                      {result?.score ?? 0}/{result?.maxScore ??
+                                        2} marks
+                                    </p>
+                                    {result?.submittedAnswer ? (
+                                      <p className="mt-1 text-xs text-slate-500">
+                                        Your answer:{" "}
+                                        {result.submittedAnswer}
+                                      </p>
+                                    ) : (
+                                      <p className="mt-1 text-xs text-slate-500">
+                                        No answer
+                                      </p>
+                                    )}
+                                  </div>
+                                  <span
+                                    className={`text-xs font-bold rounded-full px-2.5 py-0.5 ${
+                                      result?.correct
+                                        ? "bg-emerald-100 text-emerald-700"
+                                        : "bg-red-50 text-red-600"
+                                    }`}
+                                  >
+                                    {result?.correct ? "Correct" : "Incorrect"}
+                                  </span>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+
                         {evaluationResult.passed ? (
                           <PrimaryButton
                             onClick={() => {
@@ -1941,14 +2209,31 @@ export default function AttendancePage() {
                         ) : (
                           <PrimaryButton
                             onClick={() => {
-                              setEvaluationResult(null);
-                              setObjectiveAnswers({});
-                              setTheoryAnswers({});
+                              if (retakeRequestStatus === "approved") {
+                                startEvaluation();
+                              } else {
+                                requestEvaluationRetake();
+                              }
                             }}
+                            loading={
+                              loading &&
+                              (retakeRequestStatus === null ||
+                                retakeRequestStatus === "pending")
+                            }
+                            disabled={
+                              retakeRequestStatus === "pending" ||
+                              retakeRequestStatus === "rejected"
+                            }
                             className="mt-7"
                           >
+                            {retakeRequestStatus === "pending"
+                              ? "Retake request pending admin approval"
+                              : retakeRequestStatus === "rejected"
+                                ? "Retake request was rejected"
+                                : retakeRequestStatus === "approved"
+                                  ? "Start retake"
+                                  : "Request retake"}
                             <RefreshCw size={17} />
-                            Retake evaluation
                           </PrimaryButton>
                         )}
                       </Panel>

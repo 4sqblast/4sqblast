@@ -4,6 +4,7 @@ import TheoryQuestion from "../models/assessment/theory.question.model";
 import Option from "../models/assessment/option.model";
 import Student from "../models/student.model";
 import StudentProgress from "../models/attendance/student.progress.model";
+import EvaluationRetakeRequest from "../models/attendance/evaluation.retake.request.model";
 
 import { checkAnswer } from "../utils/semantic.matcher";
 
@@ -52,7 +53,7 @@ export const getClassEvaluation = async (evaluationId: string) => {
   const options = await Option.find({
     objectiveQuestion: { $in: objectiveQuestionIds },
   })
-    .select("_id text objectiveQuestion isCorrect")
+    .select("_id text objectiveQuestion")
     .lean();
 
   // 4. Attach options and determine the answer selection type
@@ -120,6 +121,34 @@ export const scoreClassEvaluation = async (data: ScoreClassEvaluationData) => {
     throw new Error("Class evaluation not found");
   }
 
+  // 2b. Retake control: if the student already has an attempt (completed or
+  // not) on this evaluation, a retake requires an approved admin request.
+  const existingAttempt = await StudentProgress.findOne({
+    student: student._id,
+    item: evaluation._id,
+    itemType: "ClassEvaluation",
+  }).lean();
+
+  if (existingAttempt) {
+    const retakeRequest = await EvaluationRetakeRequest.findOne({
+      student: student._id,
+      evaluation: evaluation._id,
+      status: "approved",
+    }).lean();
+
+    if (!retakeRequest) {
+      throw new Error(
+        "You have already attempted this evaluation. A retake request must be approved by an admin before you can retake it.",
+      );
+    }
+
+    // Consume the approved request so it cannot be reused indefinitely.
+    await EvaluationRetakeRequest.findOneAndUpdate(
+      { _id: retakeRequest._id },
+      { status: "consumed", reviewedAt: new Date() },
+    );
+  }
+
   // 3. Fetch all questions belonging to the evaluation
   const [objectiveQuestions, theoryQuestions] = await Promise.all([
     ObjectiveQuestion.find({
@@ -142,6 +171,17 @@ export const scoreClassEvaluation = async (data: ScoreClassEvaluationData) => {
   }
 
   let earnedScore = 0;
+
+  // Per-question review (correct/incorrect only, never the correct answers).
+  const questionResults: {
+    questionId: string;
+    type: "objective" | "theory";
+    correct: boolean;
+    score: number;
+    maxScore: number;
+    selectedOptionIds?: string[];
+    submittedAnswer?: string;
+  }[] = [];
 
   // 4. Mark objective questions (1 mark each)
   const objectiveQuestionMap = new Map(
@@ -199,6 +239,15 @@ export const scoreClassEvaluation = async (data: ScoreClassEvaluationData) => {
     if (isCorrect) {
       earnedScore += 1;
     }
+
+    questionResults.push({
+      questionId: answer.questionId,
+      type: "objective",
+      correct: isCorrect,
+      score: isCorrect ? 1 : 0,
+      maxScore: 1,
+      selectedOptionIds: answer.selectedOptionIds,
+    });
   }
   // 5. Mark theory questions (2 marks each)
   const theoryQuestionMap = new Map(
@@ -221,24 +270,34 @@ export const scoreClassEvaluation = async (data: ScoreClassEvaluationData) => {
 
       submittedTheoryIds.add(answer.questionId);
 
-      if (!answer.submittedAnswer.trim()) {
-        return 0;
+      let score = 0;
+
+      if (answer.submittedAnswer.trim()) {
+        const result = await checkAnswer(
+          answer.submittedAnswer,
+          question.acceptableAnswers,
+        );
+
+        // Only award marks if similarity meets the threshold
+        if (result.isCorrect) {
+          const similarity = Math.max(0, Math.min(result.score, 1));
+          score = similarity * 2;
+        }
       }
 
-      const result = await checkAnswer(
-        answer.submittedAnswer,
-        question.acceptableAnswers,
-      );
+      const correct = score > 0;
+      earnedScore += score;
 
-      // Only award marks if similarity meets the threshold
-      if (!result.isCorrect) {
-        return 0;
-      }
+      questionResults.push({
+        questionId: answer.questionId,
+        type: "theory",
+        correct,
+        score: Number(score.toFixed(2)),
+        maxScore: 2,
+        submittedAnswer: answer.submittedAnswer || "",
+      });
 
-      // Award proportional marks based on similarity (maximum 2)
-      const similarity = Math.max(0, Math.min(result.score, 1));
-
-      return similarity * 2;
+      return score;
     }),
   );
 
@@ -259,6 +318,7 @@ export const scoreClassEvaluation = async (data: ScoreClassEvaluationData) => {
           completedAt: new Date(),
           evaluationPassed: true,
           evaluationScore,
+          questionResults,
         },
       }
     : {
@@ -266,6 +326,7 @@ export const scoreClassEvaluation = async (data: ScoreClassEvaluationData) => {
           completed: false,
           evaluationPassed: false,
           evaluationScore,
+          questionResults,
         },
         $unset: {
           completedAt: 1,
@@ -299,6 +360,7 @@ export const scoreClassEvaluation = async (data: ScoreClassEvaluationData) => {
       percentage: evaluationScore,
     },
     passed: evaluationPassed,
+    questionResults,
     studentProgress,
   };
 };

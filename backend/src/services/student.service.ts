@@ -1,4 +1,5 @@
 import Student from "../models/student.model";
+import Teacher from "../models/attendance/teacher.model";
 
 import { CreateStudentData } from "../validators/student.validator";
 
@@ -19,4 +20,8 @@ export const createStudent = async (data: CreateStudentData) => {
 
     throw error;
   }
+};
+
+export const listTeachers = async () => {
+  return Teacher.find().select("_id name image").sort({ name: 1 }).lean();
 };

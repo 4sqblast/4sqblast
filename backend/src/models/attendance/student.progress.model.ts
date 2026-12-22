@@ -10,6 +10,17 @@ export interface IStudentProgress {
   completedAt?: Date | undefined;
   evaluationPassed?: boolean;
   evaluationScore?: number;
+  questionResults?: {
+    questionId: string;
+    type: "objective" | "theory";
+    correct: boolean;
+    score: number;
+    maxScore: number;
+    // The user's own answer (never the correct answer). Stored so the
+    // student/admin can review what was selected or submitted.
+    selectedOptionIds?: string[];
+    submittedAnswer?: string;
+  }[];
 }
 
 const studentProgressSchema = new Schema<IStudentProgress>(
@@ -52,6 +63,19 @@ const studentProgressSchema = new Schema<IStudentProgress>(
       type: Number,
       min: 0,
     },
+    // Per-question review for ClassEvaluation items (correct/incorrect only,
+    // never the correct answers themselves).
+    questionResults: [
+      {
+        questionId: { type: String, required: true },
+        type: { type: String, enum: ["objective", "theory"], required: true },
+        correct: { type: Boolean, required: true },
+        score: { type: Number, required: true },
+        maxScore: { type: Number, required: true },
+        selectedOptionIds: [{ type: String }],
+        submittedAnswer: { type: String },
+      },
+    ],
   },
   { timestamps: true },
 );

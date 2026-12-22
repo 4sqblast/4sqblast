@@ -1,6 +1,6 @@
 import mongoose, {Schema, Document} from "mongoose";
 
-interface ITeacher extends Document {
+export interface ITeacher extends Document {
     name: string;
     image?: string;
 }
