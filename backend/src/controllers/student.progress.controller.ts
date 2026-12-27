@@ -33,12 +33,19 @@ export const createStudentProgress = async (
 ) => {
   try {
     const validatedData = createStudentProgressSchema.parse(req.body);
-    const studentProgress =
+    const result =
       await studentProgressService.createStudentProgress(validatedData);
+
+    if ((result as any).requestCreated) {
+      return res.status(202).json({
+        message: (result as any).message,
+        data: { requestCreated: true },
+      });
+    }
 
     return res.status(201).json({
       message: "Student progress created successfully",
-      data: studentProgress,
+      data: result,
     });
   } catch (err) {
     next(err);

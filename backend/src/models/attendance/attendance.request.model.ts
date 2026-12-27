@@ -6,6 +6,8 @@ export type RequestStatus = "pending" | "approved" | "rejected";
 export interface IAttendanceRequest extends Document {
   student: Types.ObjectId;
   class: Types.ObjectId;
+  item?: Types.ObjectId | undefined;
+  teacher?: Types.ObjectId | undefined;
   date: Date;
   wave: AttendanceWave;
   status: RequestStatus;
@@ -24,6 +26,14 @@ const attendanceRequestSchema = new Schema<IAttendanceRequest>(
       type: Schema.Types.ObjectId,
       ref: "Class",
       required: true,
+    },
+    item: {
+      type: Schema.Types.ObjectId,
+      ref: "Topic",
+    },
+    teacher: {
+      type: Schema.Types.ObjectId,
+      ref: "Teacher",
     },
     date: {
       type: Date,

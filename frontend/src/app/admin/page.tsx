@@ -17,6 +17,7 @@ import {
   AlertCircle,
   Eye,
   X,
+  UserRound,
 } from "lucide-react";
 import { API_ENDPOINTS, apiRequest, ApiError } from "@/lib/api";
 
@@ -39,24 +40,32 @@ interface ClassRecord {
   _id: string;
   class: { _id: string; title: string };
   date: string;
-  wave: "first" | "second";
+  service: "first" | "second";
   studentCount: number;
   students: string[];
-  teacher?: Teacher | null;
+  teachers: Teacher[];
   createdAt: string;
+}
+
+interface TeacherGroup {
+  teacherId: string;
+  teacherName: string | null;
+  teacherImage: string | undefined;
+  studentCount: number;
+  classes: Array<{ classId: string; classTitle: string; studentCount: number }>;
+}
+
+interface DateGroup {
+  date: string;
+  total: number;
+  byTeacher: TeacherGroup[];
 }
 
 interface AttendanceStats {
   totalStudents: number;
   totalTeachers: number;
   totalClasses: number;
-  perClass: Array<{
-    classId: string;
-    title: string;
-    total: number;
-    records: ClassRecord[];
-  }>;
-  records: ClassRecord[];
+  byDate: DateGroup[];
 }
 
 interface AttendanceRequest {
@@ -68,8 +77,10 @@ interface AttendanceRequest {
     phone: string;
   };
   class: { _id: string; title: string };
+  item?: { _id: string; title: string } | null;
+  teacher?: { _id: string; name: string } | null;
   date: string;
-  wave: "first" | "second";
+  service: "first" | "second";
   status: "pending" | "approved" | "rejected";
   reviewedBy?: { _id: string } | null;
   reviewedAt?: string | null;
@@ -631,7 +642,7 @@ export default function AdminPage() {
   const totalClasses = stats?.totalClasses ?? 0;
 
   const grandTotalAttendance =
-    stats?.records.reduce((sum, r) => sum + r.studentCount, 0) ?? 0;
+    stats?.byDate.reduce((sum: number, d: { total: number }) => sum + d.total, 0) ?? 0;
 
   return (
     <main className="min-h-screen w-full overflow-x-hidden bg-slate-50 px-3 py-5 sm:px-6 sm:py-8 lg:px-8">
@@ -1114,67 +1125,98 @@ function OverviewTab({
       {loading && !stats && <LoadingState />}
 
       {stats && (
-        <>
-          <TableWrap>
-            <Table minWidth="420px">
-              <thead>
-                <tr>
-                  <TableHead>Class</TableHead>
-                  <TableHead>Students</TableHead>
-                  <TableHead>Sessions</TableHead>
-                </tr>
-              </thead>
-              <tbody>
-                {stats.perClass.map((c) => (
-                  <tr key={c.classId}>
-                    <TableCell className="font-medium">{c.title}</TableCell>
-                    <TableCell>{c.total}</TableCell>
-                    <TableCell>{c.records.length}</TableCell>
-                  </tr>
-                ))}
-              </tbody>
-            </Table>
-          </TableWrap>
+        <div className="mb-3 mt-7">
+          <SectionLabel>
+            ATTENDANCE BY SUNDAY &amp; TEACHER
+          </SectionLabel>
+        </div>
+      )}
 
-          <div className="mb-3 mt-7">
-            <SectionLabel>
-              SESSION RECORDS (FIRST / SECOND SERVICE)
-            </SectionLabel>
+      {stats && (
+        (stats.byDate ?? []).length === 0 ? (
+          <EmptyState>No attendance records yet.</EmptyState>
+        ) : (
+          <div className="space-y-6">
+            {(stats.byDate ?? []).map((dateGroup) => (
+              <div key={dateGroup.date} className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm">
+                <div className="mb-4 flex items-center justify-between">
+                  <div>
+                    <p className="text-xs font-bold uppercase tracking-[0.2em] text-slate-400">
+                      Sunday
+                    </p>
+                    <h3 className="mt-1 text-lg font-black text-slate-900">
+                      {new Date(dateGroup.date).toLocaleDateString(undefined, {
+                        weekday: "long",
+                        year: "numeric",
+                        month: "long",
+                        day: "numeric",
+                      })}
+                    </h3>
+                    <p className="mt-1 text-xs text-slate-500">
+                      Total attendance: <span className="font-black">{dateGroup.total}</span>
+                    </p>
+                  </div>
+                  <span className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-orange-50 px-2.5 py-1.5 text-xs font-bold text-orange-700">
+                    {dateGroup.byTeacher.length} teacher(s)
+                  </span>
+                </div>
+
+                <TableWrap>
+                  <Table minWidth="700px">
+                    <thead>
+                      <tr>
+                        <TableHead>Teacher</TableHead>
+                        <TableHead>Students</TableHead>
+                        <TableHead>Classes</TableHead>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {(dateGroup.byTeacher ?? []).map((tg) => (
+                        <tr key={tg.teacherId} className="border-b border-slate-100">
+                          <TableCell className="font-medium">
+                            <div className="flex items-center gap-3">
+                              {tg.teacherImage ? (
+                                <img
+                                  src={tg.teacherImage}
+                                  alt={tg.teacherName || "Teacher"}
+                                  className="h-10 w-10 rounded-full object-cover"
+                                />
+                              ) : (
+                                <div className="flex h-10 w-10 items-center justify-center rounded-full bg-orange-100 text-orange-700">
+                                  <UserRound size={18} />
+                                </div>
+                              )}
+                              <div>
+                                <span className="text-sm font-semibold text-slate-800">
+                                  {tg.teacherName || "Unassigned teacher"}
+                                </span>
+                                <p className="text-[10px] text-slate-400">
+                                  {tg.studentCount} student(s)
+                                </p>
+                              </div>
+                            </div>
+                          </TableCell>
+                          <TableCell className="font-semibold">
+                            {tg.studentCount}
+                          </TableCell>
+                          <TableCell>
+                            <ul className="text-sm text-slate-600 space-y-1">
+                              {(tg.classes ?? []).map((c) => (
+                                <li key={c.classId}>
+                                  {c.classTitle}: {c.studentCount}
+                                </li>
+                              ))}
+                            </ul>
+                          </TableCell>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </Table>
+                </TableWrap>
+              </div>
+            ))}
           </div>
-
-          <TableWrap>
-            <Table minWidth="700px">
-              <thead>
-                <tr>
-                  <TableHead>Date</TableHead>
-                  <TableHead>Wave</TableHead>
-                  <TableHead>Class</TableHead>
-                  <TableHead>Students</TableHead>
-                  <TableHead>Teacher</TableHead>
-                </tr>
-              </thead>
-              <tbody>
-                {stats.records.slice(0, 50).map((r) => (
-                  <tr key={r._id}>
-                    <TableCell>
-                      {new Date(r.date).toLocaleDateString()}
-                    </TableCell>
-                    <TableCell className="capitalize">{r.wave}</TableCell>
-                    <TableCell>{r.class.title}</TableCell>
-                    <TableCell className="font-semibold">
-                      {r.studentCount}
-                    </TableCell>
-                    <TableCell>{r.teacher?.name || "—"}</TableCell>
-                  </tr>
-                ))}
-              </tbody>
-            </Table>
-          </TableWrap>
-
-          {!stats.records.length && (
-            <EmptyState>No attendance records yet.</EmptyState>
-          )}
-        </>
+        )
       )}
 
       {!loading && !stats && statsLoaded && (
@@ -1257,7 +1299,8 @@ function AttendanceTab({
                 <tr>
                   <TableHead>Student</TableHead>
                   <TableHead>Class</TableHead>
-                  <TableHead>Date / Wave</TableHead>
+                  <TableHead>Topic</TableHead>
+                  <TableHead>Date / Service</TableHead>
                   <TableHead>Status</TableHead>
                   <TableHead>Action</TableHead>
                 </tr>
@@ -1272,10 +1315,20 @@ function AttendanceTab({
                       </span>
                     </TableCell>
 
-                    <TableCell>{r.class.title}</TableCell>
+                    <TableCell>{r.class?.title || "Unknown class"}</TableCell>
 
                     <TableCell>
-                      {new Date(r.date).toLocaleDateString()} · {r.wave}
+                      {r.item?.title ? (
+                        <span className="text-sm text-slate-700">
+                          {r.item.title}
+                        </span>
+                      ) : (
+                        <span className="text-xs text-slate-400">—</span>
+                      )}
+                    </TableCell>
+
+                    <TableCell>
+                      {new Date(r.date).toLocaleDateString()} · {r.service}
                     </TableCell>
 
                     <TableCell>

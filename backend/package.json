@@ -7,8 +7,8 @@
     "build": "tsc",
     "start": "tsx src/server.ts",
     "seed": "tsx src/seeds/index.ts",
-    "seed:students": "tsx src/seeds/student.seed.ts"
-
+    "seed:students": "tsx src/seeds/student.seed.ts",
+    "seed:progress": "tsx src/seeds/run.ts"
   },
   "keywords": [],
   "author": "",

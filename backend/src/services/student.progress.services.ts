@@ -29,9 +29,15 @@ interface ProgressItem {
   name: string;
   position: number;
   class: ClassInfo;
+  status: "completed" | "current" | "upcoming" | "skipped";
+}
+interface NextClassResponse {
+  type: "next";
+  next: ProgressItem | null;
+  topics: ProgressItem[];
 }
 type ProgressResponse =
-  | ProgressItem
+  | NextClassResponse
   | { type: "completed"; message: string }
   | { type: "error"; message: string };
 
@@ -51,10 +57,10 @@ export const getNextClass = async (
     student: student._id,
     completed: true,
   })
-    .populate<{ item: { position: number } | null }>("item", "position")
+    .select("item itemType")
     .lean();
 
-  const [topics, evaluations] = await Promise.all([
+  const [allTopics, allEvaluations] = await Promise.all([
     Topic.find()
       .select("_id title position class")
       .populate(classPopulate)
@@ -65,43 +71,94 @@ export const getNextClass = async (
       .lean(),
   ]);
 
-  const curriculum: ProgressItem[] = [
-    ...topics
+  const completedItemKeys = new Set(
+    completedProgress
+      .filter((r) => r.item)
+      .map((r) => `${r.itemType ?? "Topic"}:${r.item.toString()}`),
+  );
+
+  // Build full curriculum (all items, both completed and incomplete)
+  const allItems: ProgressItem[] = [
+    ...allTopics
       .filter((item) => item.class)
       .map((item) => ({
         type: "topic" as const,
         id: item._id.toString(),
         name: item.title,
-        position: item.position,
+        position: item.position ?? 0,
         class: item.class as unknown as ClassInfo,
+        status: completedItemKeys.has(`Topic:${item._id.toString()}`)
+          ? ("completed" as const)
+          : ("skipped" as const),
       })),
-    ...evaluations
+    ...allEvaluations
       .filter((item) => item.class)
       .map((item) => ({
         type: "test" as const,
         id: item._id.toString(),
         name: item.title,
-        position: item.position,
+        position: item.position ?? 0,
         class: item.class as unknown as ClassInfo,
+        status: completedItemKeys.has(`ClassEvaluation:${item._id.toString()}`)
+          ? ("completed" as const)
+          : ("skipped" as const),
       })),
   ].sort((a, b) => a.position - b.position);
 
-  if (!curriculum.length) {
+  if (!allItems.length) {
     return { type: "completed", message: "No curriculum available" };
   }
-  if (!completedProgress.length) return curriculum[0]!;
 
-  const highestPosition = completedProgress.reduce((highest, record) => {
-    return record.item ? Math.max(highest, record.item.position) : highest;
-  }, 0);
+  // Determine the "current" topic: the first non-completed topic that comes
+  // after the last completed topic. If nothing is completed yet, start at the
+  // first topic overall. This ensures skipped topics (incomplete topics before
+  // the current one) are labeled correctly instead of "upcoming".
+  const completedItems = allItems.filter((i) => i.status === "completed");
+  const lastCompleted =
+    completedItems.length > 0
+      ? completedItems[completedItems.length - 1]
+      : null;
 
-  const next = curriculum.find((item) => item.position > highestPosition);
-  return (
-    next ?? {
-      type: "completed",
-      message: "You have completed the curriculum",
-    }
+  let current: ProgressItem | null = null;
+  if (lastCompleted) {
+    current =
+      allItems.find(
+        (i) => i.status !== "completed" && i.position > lastCompleted.position,
+      ) ?? null;
+  }
+  if (!current) {
+    current = allItems.find((i) => i.status !== "completed") ?? null;
+  }
+
+  if (!current) {
+    return { type: "completed", message: "You have completed the curriculum" };
+  }
+
+  // Restrict scrollable topics to the student's current class only.
+  const currentClassId = current.class._id.toString();
+  const sameClassItems = allItems.filter(
+    (i) => i.class._id.toString() === currentClassId,
   );
+
+  // Finalize statuses relative to current topic
+  const finalTopics = sameClassItems.map((item) => {
+    if (item.status === "completed") {
+      return { ...item, status: "completed" as const };
+    }
+    if (item.id === current.id) {
+      return { ...item, status: "current" as const };
+    }
+    if (item.position < current.position) {
+      return { ...item, status: "skipped" as const };
+    }
+    return { ...item, status: "upcoming" as const };
+  });
+
+  return {
+    type: "next",
+    next: current,
+    topics: finalTopics,
+  };
 };
 
 const startOfDay = (d: Date = new Date()) => {
@@ -110,9 +167,33 @@ const startOfDay = (d: Date = new Date()) => {
   return date;
 };
 
-const waveFor = (d: Date = new Date()): "first" | "second" => {
-  // First service = before noon, second service = noon or later.
-  return d.getHours() < 12 ? "first" : "second";
+const SERVICE_GAP_MS = 60 * 60 * 1000; // 1 hour
+
+const serviceFor = async (
+  studentId: Types.ObjectId,
+  today: Date,
+): Promise<"first" | "second"> => {
+  const existing = await StudentProgress.find({
+    student: studentId,
+    itemType: "Topic",
+    completed: true,
+    completedAt: {
+      $gte: today,
+      $lt: new Date(today.getTime() + 24 * 60 * 60 * 1000),
+    },
+  })
+    .sort({ completedAt: 1 })
+    .lean();
+
+  if (!existing.length) return "first";
+
+  const lastRecord = existing[existing.length - 1] as any;
+  const lastCompletedAt = lastRecord.completedAt
+    ? new Date(lastRecord.completedAt).getTime()
+    : 0;
+  const now = Date.now();
+
+  return now - lastCompletedAt > SERVICE_GAP_MS ? "second" : "first";
 };
 
 export const createStudentProgress = async (
@@ -136,11 +217,23 @@ export const createStudentProgress = async (
     throw new Error("Topic not found");
   }
 
+  // =========================================================
+  // SUNDAY-ONLY ATTENDANCE RESTRICTION
+  // Comment out this entire block to disable the restriction.
+  // =========================================================
+  const todayDate = new Date();
+
+  if (todayDate.getDay() !== 0) {
+    throw new Error(
+      "Attendance can only be recorded on Sundays. Please come back on Sunday to mark your attendance.",
+    );
+  }
+  // =========================================================
+
   const topicWithClass = await Topic.findById(data.itemId)
-    .populate<{ class: { _id: Types.ObjectId; title: string } | null }>(
-      "class",
-      "_id title",
-    )
+    .populate<{
+      class: { _id: Types.ObjectId; title: string } | null;
+    }>("class", "_id title")
     .select("class");
   const classId = topicWithClass?.class?._id;
   if (!classId) {
@@ -148,10 +241,10 @@ export const createStudentProgress = async (
   }
 
   const today = startOfDay();
-  const wave = waveFor();
+  const service = await serviceFor(student._id, today);
 
   // Attendance lock: when locked, no new attendance may be recorded unless the
-  // student already has an approved request for this class/date/wave.
+  // student already has an approved request for this class/date/service.
   const lock = await AttendanceLock.findOne().lean();
   const isLocked = lock?.isLocked === true;
 
@@ -161,7 +254,7 @@ export const createStudentProgress = async (
       student: student._id,
       class: classId,
       date: today,
-      wave,
+      wave: service,
       status: "approved",
     }).lean();
     if (!approvedRequest) {
@@ -171,8 +264,8 @@ export const createStudentProgress = async (
     }
   }
 
-  // One class per Sunday per wave: if the student already attended a class
-  // today in this wave, this is an extra attempt that needs admin approval.
+  // One class per Sunday per service: if the student already attended a class
+  // today in this service, this is an extra attempt that needs admin approval.
   const alreadyAttended = await StudentProgress.exists({
     student: student._id,
     itemType: "Topic",
@@ -200,29 +293,35 @@ export const createStudentProgress = async (
     teacherObjectId = teacher._id;
   }
 
-  // If this is an extra attempt (already attended today this wave) and there is
-  // no approved request, create a pending request and refuse to record.
+  // If this is an extra attempt (already attended today this service) and there
+  // is no approved request, create a pending request and return a success
+  // response so the frontend can show a success message.
   if (data.completed && alreadyAttended && !approvedRequest) {
     const existingRequest = await AttendanceRequest.findOne({
       student: student._id,
       class: classId,
+      item: data.itemId,
       date: today,
-      wave,
+      wave: service,
     });
 
     if (!existingRequest) {
       await AttendanceRequest.create({
         student: student._id,
         class: classId,
+        item: data.itemId,
+        teacher: teacherObjectId,
         date: today,
-        wave,
+        wave: service,
         status: "pending",
       });
     }
 
-    throw new Error(
-      "You have already attended a class today. An admin approval request has been created for this additional class.",
-    );
+    return {
+      requestCreated: true,
+      message:
+        "Your attendance request has been submitted. An admin will review and approve it.",
+    };
   }
 
   const update = data.completed
@@ -256,12 +355,11 @@ export const createStudentProgress = async (
   // Record aggregate class attendance for stats (only on fresh completion).
   if (data.completed && !alreadyAttended && !approvedRequest) {
     await ClassAttendance.findOneAndUpdate(
-      { class: classId, date: today, wave },
+      { class: classId, date: today, wave: service },
       {
-        $setOnInsert: { class: classId, date: today, wave },
+        $setOnInsert: { class: classId, date: today, wave: service },
         $inc: { studentCount: 1 },
-        $addToSet: { students: student._id },
-        $set: { teacher: teacherObjectId },
+        $addToSet: { students: student._id, teachers: teacherObjectId },
       },
       { upsert: true, new: true },
     );
@@ -390,9 +488,8 @@ export const requestEvaluationRetake = async (
   }).select("_id");
   if (!student) throw new Error("Student not found");
 
-  const evaluation = await ClassEvaluation.findById(evaluationId).select(
-    "_id title",
-  );
+  const evaluation =
+    await ClassEvaluation.findById(evaluationId).select("_id title");
   if (!evaluation) throw new Error("Evaluation not found");
 
   // Only allow a retake request if the student already has an attempt.

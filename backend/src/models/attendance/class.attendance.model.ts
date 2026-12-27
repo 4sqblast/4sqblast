@@ -8,7 +8,7 @@ export interface IClassAttendance extends Document {
   wave: AttendanceWave;
   studentCount: number;
   students: Types.ObjectId[];
-  teacher?: Types.ObjectId;
+  teachers: Types.ObjectId[];
 }
 
 const classAttendanceSchema = new Schema<IClassAttendance>(
@@ -38,10 +38,12 @@ const classAttendanceSchema = new Schema<IClassAttendance>(
         ref: "Student",
       },
     ],
-    teacher: {
-      type: Schema.Types.ObjectId,
-      ref: "Teacher",
-    },
+    teachers: [
+      {
+        type: Schema.Types.ObjectId,
+        ref: "Teacher",
+      },
+    ],
   },
   { timestamps: true },
 );

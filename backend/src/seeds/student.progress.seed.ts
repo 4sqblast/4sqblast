@@ -1,6 +1,8 @@
+import * as fs from "fs";
+import * as path from "path";
+import * as XLSX from "xlsx";
 import StudentProgress from "../models/attendance/student.progress.model";
 import { Types } from "mongoose";
-import { studentLatestTopics } from "../student-latest-topics";
 import { topics } from "../seeds/topic.seed";
 import { evaluations } from "../seeds/class.evaluation.seed";
 
@@ -10,243 +12,610 @@ interface SeedProgress {
   itemType: "Topic" | "ClassEvaluation";
 }
 
-// Normalize text to make matching case-insensitive
-// and ignore differences in extra whitespace.
-const normalize = (value: string) =>
-  value.trim().toLowerCase().replace(/\s+/g, " ");
+interface SpreadsheetRow {
+  topics: readonly string[];
+  phone: string;
+}
 
-// Map alternative topic names from the student CSV
-// to the actual topic titles in the curriculum.
+interface CurriculumTopic {
+  title: string;
+  classTitle: string;
+}
+
+interface CurriculumEvaluation {
+  title: string;
+  classTitle: string;
+}
+
+const createProgressBar = (
+  current: number,
+  total: number,
+  width = 25,
+): string => {
+  const percentage = total > 0 ? Math.min((current / total) * 100, 100) : 100;
+
+  const filled = Math.round((percentage / 100) * width);
+
+  return `[${"█".repeat(filled)}${"░".repeat(width - filled)}]`;
+};
+
+const loadSpreadsheetRows = (): SpreadsheetRow[] => {
+  const inputFile = path.resolve(process.cwd(), "progress.xlsx");
+
+  if (!fs.existsSync(inputFile)) {
+    throw new Error(
+      `[StudentProgressSeed] Spreadsheet not found: ${inputFile}. ` +
+        "Place progress.xlsx in the backend project root before running this seed.",
+    );
+  }
+
+  const workbook = XLSX.readFile(inputFile, { cellDates: false });
+  const firstSheetName = workbook.SheetNames[0];
+
+  if (!firstSheetName) {
+    throw new Error(
+      "[StudentProgressSeed] The spreadsheet contains no worksheets.",
+    );
+  }
+
+  const worksheet = workbook.Sheets[firstSheetName]!;
+  const records = XLSX.utils.sheet_to_json<Record<string, unknown>>(worksheet, {
+    defval: "",
+    raw: false,
+  });
+
+  const requiredColumns = [
+    "topics1",
+    "topics2",
+    "topics3",
+    "topics4",
+    "topics5",
+    "phone",
+  ];
+
+  if (records.length === 0) {
+    throw new Error(
+      "[StudentProgressSeed] The spreadsheet has no student rows.",
+    );
+  }
+
+  const actualColumns = Object.keys(records[0]!).map((column) =>
+    column.trim().toLowerCase(),
+  );
+
+  const missingColumns = requiredColumns.filter(
+    (column) => !actualColumns.includes(column),
+  );
+
+  if (missingColumns.length > 0) {
+    throw new Error(
+      `[StudentProgressSeed] Missing spreadsheet columns: ${missingColumns.join(", ")}`,
+    );
+  }
+
+  return records.map((record) => {
+    const normalizedRecord = new Map(
+      Object.entries(record).map(([key, value]) => [
+        key.trim().toLowerCase(),
+        value,
+      ]),
+    );
+
+    return {
+      topics: ["topics1", "topics2", "topics3", "topics4", "topics5"].map(
+        (column) => String(normalizedRecord.get(column) ?? "").trim(),
+      ),
+
+      phone: String(normalizedRecord.get("phone") ?? "").trim(),
+    };
+  });
+};
+
+const normalizeTitle = (value: unknown): string =>
+  String(value ?? "")
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .trim()
+    .replace(/^the\s+/, "")
+    .replace(/&/g, "and")
+    .replace(/[^a-z0-9\s]/g, " ")
+    .replace(/\s+/g, " ");
+
 const topicAliases: Record<string, string> = {
-  "the problem of sin": "Problem of Sin",
-  "the plan of salvation": "Plan of Salvation",
-  "plans of salvation": "Plan of Salvation",
-  "assurance of salvation": "Assurance of Salvation",
-  "claiming the promises": "Claiming the Promises",
-  "claiming the promises 2": "Claiming the Promises 2",
-  "the baptism of the holy spirit": "The Baptism of the Holy Spirit",
-  "spiritual gifts & manifestation of the spirit":
-    "Spiritual gift & Manifestation of the Spirit",
+  "problems of sin": "problem of sin",
+  "problem of sins": "problem of sin",
+  "problems of sins": "problem of sin",
+  "plan if salvation": "plan of salvation",
+  "plans of salvation": "plan of salvation",
+  "claiming promises": "claiming the promises",
+  "calming the promises": "claiming the promises",
+  "baptism of the holy spirit": "baptism of the holy spirit",
   "spiritual gifts and manifestation of the spirit":
-    "Spiritual gift & Manifestation of the Spirit",
-  "spiritual gift": "Spiritual gift & Manifestation of the Spirit",
-  "teaching ministry": "Teaching Ministry",
+    "spiritual gift and manifestation of the spirit",
+  "spiritual gift": "spiritual gift and manifestation of the spirit",
+  "baptism and the lords supper": "baptism and the lords supper",
 };
 
-// Map the evaluation labels used in the student CSV
-// to their corresponding curriculum evaluation titles.
-const evaluationAliases: Record<string, string> = {
-  "evaluation (test) bic": "Bible Investigation Class (BIC) Assessment",
-  "evaluation (test) bfc": "Basic Foundation Course Assessment",
-  "evaluation (test) cdc 2": "CDC 2 (Membership) Assessment",
+const getTopicLookupKey = (value: unknown): string => {
+  const normalized = normalizeTitle(value);
+  return topicAliases[normalized] ?? normalized;
 };
 
-// Build a lookup of topics using their normalized titles.
-// Some topics appear in more than one class, so when a title
-// occurs multiple times, retain its latest curriculum occurrence.
-const topicLookup = new Map<string, (typeof topics)[number]>();
+const normalizePhone = (value: unknown): string | null => {
+  let raw = String(value ?? "").trim();
 
-for (const topic of topics) {
-  const key = normalize(topic.title);
-  const existing = topicLookup.get(key);
-
-  if (!existing || topic.position > existing.position) {
-    topicLookup.set(key, topic);
+  if (!raw || /^(?:-|nil|none|null|n\/a)$/i.test(raw)) {
+    return null;
   }
-}
 
-// Add alternative student CSV names to the topic lookup.
-for (const [alias, actualTitle] of Object.entries(topicAliases)) {
-  const actual = topicLookup.get(normalize(actualTitle));
+  if (/^\d+(?:\.\d+)?e[+-]?\d+$/i.test(raw)) {
+    const numeric = Number(raw);
 
-  if (actual) {
-    topicLookup.set(normalize(alias), actual);
-  }
-}
-
-// Build a lookup for class evaluations using their normalized titles.
-const evaluationLookup = new Map(
-  evaluations.map((evaluation) => [normalize(evaluation.title), evaluation]),
-);
-
-// Keep track of student records whose latest topic
-// could not be matched to a curriculum topic or evaluation.
-const unmatchedStudents: {
-  studentPhone: string;
-  latestTopic: string;
-}[] = [];
-
-// Generate progress records for every student.
-// A student's latest recorded item determines the curriculum
-// position up to which their topics and evaluations are included.
-const progress: SeedProgress[] = studentLatestTopics.flatMap(
-  ({ studentPhone, latestTopic }) => {
-    const key = normalize(latestTopic);
-
-    // First, check whether the latest recorded item is an evaluation.
-    const evaluationTitle = evaluationAliases[key];
-
-    const latestEvaluation = evaluationTitle
-      ? evaluationLookup.get(normalize(evaluationTitle))
-      : undefined;
-
-    // If it is not an evaluation, try matching it to a topic.
-    const latestTopicRecord = latestEvaluation
-      ? undefined
-      : topicLookup.get(key);
-
-    // The matched topic or evaluation determines the cutoff position.
-    const latestItem = latestEvaluation ?? latestTopicRecord;
-
-    // If no matching curriculum item exists, record it for manual review.
-    if (!latestItem) {
-      unmatchedStudents.push({
-        studentPhone,
-        latestTopic,
-      });
-
-      return [];
+    if (!Number.isFinite(numeric) || !Number.isInteger(numeric)) {
+      return null;
     }
 
-    const cutoffPosition = latestItem.position;
+    raw = String(numeric);
+  }
 
-    // Include all topics at or before the student's latest position.
-    const completedTopics = topics
-      .filter((topic) => topic.position <= cutoffPosition)
-      .map((topic) => ({
-        studentPhone,
-        itemKey: `${topic.classTitle}:${topic.title}`,
-        itemType: "Topic" as const,
-        position: topic.position,
-      }));
+  raw = raw.replace(/^o(?=\d)/i, "0");
 
-    // Include all evaluations at or before the student's latest position.
-    const completedEvaluations = evaluations
-      .filter((evaluation) => evaluation.position <= cutoffPosition)
-      .map((evaluation) => ({
-        studentPhone,
-        itemKey: `${evaluation.classTitle}:${evaluation.title}`,
-        itemType: "ClassEvaluation" as const,
-        position: evaluation.position,
-      }));
+  let digits = raw.replace(/\D/g, "");
 
-    // Combine topics and evaluations, sort them by curriculum position,
-    // and remove the temporary position field before seeding.
-    return [...completedTopics, ...completedEvaluations]
-      .sort((a, b) => a.position - b.position)
-      .map(({ position, ...record }) => record);
-  },
-);
+  if (digits.startsWith("234") && digits.length === 13) {
+    digits = `0${digits.slice(3)}`;
+  } else if (digits.length === 10) {
+    digits = `0${digits}`;
+  }
 
-// Log the number of progress records generated.
-console.log("Generated progress records:", progress.length);
+  return /^0\d{10}$/.test(digits) ? digits : null;
+};
 
-// Display unmatched student records for manual correction.
-if (unmatchedStudents.length) {
-  console.warn("Students requiring manual topic mapping:", unmatchedStudents);
-}
+const isEvaluationEntry = (value: string): boolean =>
+  /\b(evaluation|assessment|exam|test|revision|review)\b/i.test(value);
 
-// Seed the generated progress records into the database.
-// Individual failures are logged without interrupting the remaining records.
-const seedStudentProgress = async (
+const getExplicitEvaluationClass = (
+  value: string,
+  curriculumEvaluations: readonly CurriculumEvaluation[],
+): string | null => {
+  const normalized = normalizeTitle(value);
+
+  const fullClass = curriculumEvaluations.find((evaluation) =>
+    normalized.includes(normalizeTitle(evaluation.classTitle)),
+  );
+
+  if (fullClass) {
+    return fullClass.classTitle;
+  }
+
+  const abbreviation = normalized.match(
+    /\b(bic|bfc|cdc\s*1|cdc\s*2|cdc\s*3)\b/i,
+  )?.[1];
+
+  if (!abbreviation) {
+    return null;
+  }
+
+  const key = abbreviation.toLowerCase().replace(/\s+/g, "");
+
+  const matched = curriculumEvaluations.find((evaluation) => {
+    const className = normalizeTitle(evaluation.classTitle);
+
+    if (key === "bic") {
+      return className.includes("bible investigation class");
+    }
+
+    if (key === "bfc") {
+      return className === "basic foundation course";
+    }
+
+    if (key === "cdc1") {
+      return className === "cdc 1";
+    }
+
+    if (key === "cdc2") {
+      return className.includes("cdc 2");
+    }
+
+    if (key === "cdc3") {
+      return className.includes("cdc 3");
+    }
+
+    return false;
+  });
+
+  return matched?.classTitle ?? null;
+};
+
+const splitPhoneValues = (value: string): string[] =>
+  value
+    .split(/[\/;,]/)
+    .map((part) => part.trim())
+    .filter(Boolean);
+
+export default async function seedStudentProgress(
   studentMap: Map<string, Types.ObjectId>,
   topicMap: Map<string, Types.ObjectId>,
   evaluationMap: Map<string, Types.ObjectId>,
-): Promise<void> => {
-  let successful = 0;
+): Promise<void> {
+  const startTime = Date.now();
 
-  const failed: {
-    studentPhone: string;
-    itemKey: string;
-    error: string;
-  }[] = [];
+  const spreadsheetRows = loadSpreadsheetRows();
 
-  const total = progress.length;
+  console.log(
+    `[StudentProgressSeed] Loaded ${spreadsheetRows.length} rows from progress.xlsx`,
+  );
 
-  console.log("\n========== STUDENT PROGRESS SEEDING ==========");
-  console.log(`Total records to process: ${total}`);
+  const curriculumTopics = topics as CurriculumTopic[];
+  const curriculumEvaluations = evaluations as CurriculumEvaluation[];
 
-  for (let i = 0; i < total; i++) {
-    const record = progress[i]!;
+  // Build topic lookup.
+  const topicLookup = new Map<string, CurriculumTopic[]>();
 
-    try {
-      // Find the student using their phone number.
-      const studentId = studentMap.get(record.studentPhone);
+  for (const topic of curriculumTopics) {
+    const key = getTopicLookupKey(topic.title);
+    const matches = topicLookup.get(key) ?? [];
 
-      if (!studentId) {
-        throw new Error(`Student not found: ${record.studentPhone}`);
-      }
+    matches.push(topic);
+    topicLookup.set(key, matches);
+  }
 
-      // Resolve the corresponding topic or evaluation document ID.
-      const itemId =
-        record.itemType === "Topic"
-          ? topicMap.get(record.itemKey)
-          : evaluationMap.get(record.itemKey);
+  // Build evaluation lookup by class.
+  const evaluationByClass = new Map<string, CurriculumEvaluation>();
 
-      if (!itemId) {
-        throw new Error(`${record.itemType} not found: ${record.itemKey}`);
-      }
+  for (const evaluation of curriculumEvaluations) {
+    evaluationByClass.set(evaluation.classTitle, evaluation);
+  }
 
-      // Update existing records or create new ones.
-      // Topics are marked completed.
-      // Evaluations are marked completed and passed.
-      // Scores remain zero because actual assessment scores are unavailable.
-      await StudentProgress.findOneAndUpdate(
-        {
-          student: studentId,
-          item: itemId,
-          itemType: record.itemType,
-        },
-        {
-          $set: {
-            student: studentId,
-            item: itemId,
-            itemType: record.itemType,
-            completed: true,
-            evaluationPassed: record.itemType === "ClassEvaluation",
-            evaluationScore: 0,
-          },
-        },
-        {
-          upsert: true,
-          returnDocument: "after",
-          runValidators: true,
-        },
-      );
+  const pending = new Map<string, SeedProgress>();
 
-      successful++;
-    } catch (error) {
-      // Record the failure and continue with the next progress entry.
-      failed.push({
-        studentPhone: record.studentPhone,
-        itemKey: record.itemKey,
-        error: error instanceof Error ? error.message : String(error),
+  const unresolvedTopics: Array<{
+    row: number;
+    phone: string;
+    topic: string;
+  }> = [];
+
+  const unresolvedEvaluations: Array<{
+    row: number;
+    phone: string;
+    evaluation: string;
+  }> = [];
+
+  const invalidPhones: Array<{
+    row: number;
+    phone: string;
+  }> = [];
+
+  const missingStudents = new Set<string>();
+
+  /*
+   * Stores the most recent recognised curriculum topic's class
+   * for EACH student across the entire spreadsheet.
+   *
+   * Evaluation entries and unrecognised entries do not overwrite
+   * this history.
+   */
+  const lastTopicClassByStudent = new Map<string, string>();
+
+  let rowsProcessed = 0;
+  let matchedTopicEntries = 0;
+  let matchedEvaluationEntries = 0;
+  let duplicateAssessmentEntries = 0;
+
+  // Process spreadsheet rows in their existing order.
+  for (let rowIndex = 0; rowIndex < spreadsheetRows.length; rowIndex++) {
+    const row = spreadsheetRows[rowIndex]!;
+    const rawPhones = splitPhoneValues(row.phone);
+
+    if (rawPhones.length === 0) {
+      invalidPhones.push({
+        row: rowIndex + 2,
+        phone: row.phone,
       });
+    } else {
+      const normalizedPhones = rawPhones
+        .map(normalizePhone)
+        .filter((phone): phone is string => Boolean(phone));
+
+      if (normalizedPhones.length === 0) {
+        invalidPhones.push({
+          row: rowIndex + 2,
+          phone: row.phone,
+        });
+      } else {
+        rowsProcessed++;
+
+        for (const phone of normalizedPhones) {
+          const studentId = studentMap.get(phone);
+
+          if (!studentId) {
+            missingStudents.add(phone);
+            continue;
+          }
+
+          const studentKey = studentId.toString();
+
+          // Retrieve this student's most recent recognised class.
+          let precedingClassTitle =
+            lastTopicClassByStudent.get(studentKey) ?? null;
+
+          // Process topics1 through topics5 in their original order.
+          for (const rawTopic of row.topics) {
+            const cell = rawTopic.trim();
+
+            if (!cell) {
+              continue;
+            }
+
+            /*
+             * Check for a recognised curriculum topic first.
+             * This prevents genuine topics such as
+             * "Review & Evaluation" from being treated as assessments.
+             */
+            const candidates = topicLookup.get(getTopicLookupKey(cell));
+
+            const isRecognisedTopic =
+              Boolean(candidates) && candidates!.length === 1;
+
+            /*
+             * EVALUATION CLASSIFICATION
+             *
+             * Use an explicitly mentioned class when available.
+             * Otherwise, use the student's most recent recognised
+             * curriculum topic's class.
+             */
+            if (isEvaluationEntry(cell) && !isRecognisedTopic) {
+              const classTitle =
+                getExplicitEvaluationClass(cell, curriculumEvaluations) ??
+                precedingClassTitle;
+
+              if (!classTitle) {
+                unresolvedEvaluations.push({
+                  row: rowIndex + 2,
+                  phone,
+                  evaluation: cell,
+                });
+
+                continue;
+              }
+
+              const evaluation = evaluationByClass.get(classTitle);
+
+              if (!evaluation) {
+                unresolvedEvaluations.push({
+                  row: rowIndex + 2,
+                  phone,
+                  evaluation: cell,
+                });
+
+                continue;
+              }
+
+              const itemId = evaluationMap.get(
+                `${evaluation.classTitle}:${evaluation.title}`,
+              );
+
+              if (!itemId) {
+                unresolvedEvaluations.push({
+                  row: rowIndex + 2,
+                  phone,
+                  evaluation: cell,
+                });
+
+                continue;
+              }
+
+              const itemKey = `${studentKey}:ClassEvaluation:${itemId.toString()}`;
+
+              // Avoid duplicate assessment records.
+              if (pending.has(itemKey)) {
+                duplicateAssessmentEntries++;
+                continue;
+              }
+
+              pending.set(itemKey, {
+                studentPhone: phone,
+                itemKey: `${evaluation.classTitle}:${evaluation.title}`,
+                itemType: "ClassEvaluation",
+              });
+
+              matchedEvaluationEntries++;
+
+              // Keep the previous class for subsequent evaluations.
+              continue;
+            }
+
+            // NORMAL TOPIC MATCHING.
+            if (!isRecognisedTopic) {
+              unresolvedTopics.push({
+                row: rowIndex + 2,
+                phone,
+                topic: cell,
+              });
+
+              // Do not discard the student's previous class.
+              continue;
+            }
+
+            const topic = candidates![0]!;
+
+            const itemId = topicMap.get(`${topic.classTitle}:${topic.title}`);
+
+            if (!itemId) {
+              unresolvedTopics.push({
+                row: rowIndex + 2,
+                phone,
+                topic: cell,
+              });
+
+              continue;
+            }
+
+            /*
+             * A recognised curriculum topic updates the student's
+             * backtracking history.
+             */
+            precedingClassTitle = topic.classTitle;
+
+            lastTopicClassByStudent.set(studentKey, topic.classTitle);
+
+            const itemKey = `${studentKey}:Topic:${itemId.toString()}`;
+
+            if (pending.has(itemKey)) {
+              continue;
+            }
+
+            pending.set(itemKey, {
+              studentPhone: phone,
+              itemKey: `${topic.classTitle}:${topic.title}`,
+              itemType: "Topic",
+            });
+
+            matchedTopicEntries++;
+          }
+        }
+      }
     }
 
-    // Show progress every 10 records and on the final record.
-    if ((i + 1) % 10 === 0 || i + 1 === total) {
+    // Spreadsheet processing percentage.
+    const currentRow = rowIndex + 1;
+    const totalRows = spreadsheetRows.length;
+
+    if (currentRow % 25 === 0 || currentRow === totalRows) {
       const percentage =
-        total > 0 ? (((i + 1) / total) * 100).toFixed(1) : "100.0";
+        totalRows > 0 ? ((currentRow / totalRows) * 100).toFixed(1) : "100.0";
 
       console.log(
-        `Processed: ${i + 1}/${total} (${percentage}%) | ` +
-          `Successful: ${successful} | Failed: ${failed.length}`,
+        `[StudentProgressSeed] Processing ${createProgressBar(
+          currentRow,
+          totalRows,
+        )} ${percentage}% | Rows: ${currentRow}/${totalRows} | ` +
+          `Topics: ${matchedTopicEntries} | ` +
+          `Evaluations: ${matchedEvaluationEntries}`,
       );
     }
   }
 
-  console.log("\n========== SEEDING SUMMARY ==========");
-  console.log(`Total records: ${total}`);
-  console.log(`Successfully processed: ${successful}`);
-  console.log(`Failed records: ${failed.length}`);
-  console.log("=====================================");
+  // Upsert all prepared student progress records.
+  let upsertedCount = 0;
+  let failedCount = 0;
 
-  if (failed.length) {
-    console.error("Failed student progress records:", failed);
+  const totalPending = pending.size;
+  let upsertIndex = 0;
+
+  for (const progress of pending.values()) {
+    upsertIndex++;
+
+    try {
+      const studentId = studentMap.get(progress.studentPhone);
+
+      if (!studentId) {
+        failedCount++;
+        continue;
+      }
+
+      const itemId =
+        progress.itemType === "Topic"
+          ? topicMap.get(progress.itemKey)
+          : evaluationMap.get(progress.itemKey);
+
+      if (!itemId) {
+        failedCount++;
+        continue;
+      }
+
+      const filter = {
+        student: studentId,
+        item: itemId,
+        itemType: progress.itemType,
+      };
+
+      const update =
+        progress.itemType === "ClassEvaluation"
+          ? {
+              $set: {
+                completed: true,
+                evaluationPassed: true,
+                evaluationScore: 0,
+              },
+            }
+          : {
+              $set: {
+                completed: true,
+              },
+            };
+
+      await StudentProgress.findOneAndUpdate(filter, update, {
+        upsert: true,
+        new: true,
+        setDefaultsOnInsert: true,
+      });
+
+      upsertedCount++;
+    } catch (error) {
+      failedCount++;
+
+      console.error(
+        `\n[StudentProgressSeed] Failed for ${progress.studentPhone} ` +
+          `(${progress.itemType}, ${progress.itemKey}):`,
+        error,
+      );
+    }
+
+    // Database-saving percentage.
+    if (upsertIndex % 25 === 0 || upsertIndex === totalPending) {
+      const percentage =
+        totalPending > 0
+          ? ((upsertIndex / totalPending) * 100).toFixed(1)
+          : "100.0";
+
+      console.log(
+        `[StudentProgressSeed] Saving ${createProgressBar(
+          upsertIndex,
+          totalPending,
+        )} ${percentage}% | ` +
+          `${upsertIndex}/${totalPending} | ` +
+          `Saved: ${upsertedCount} | Failed: ${failedCount}`,
+      );
+    }
   }
 
-  console.log("\nStudent progress seeding finished.");
-};
+  // Final summary.
+  const elapsedSeconds = ((Date.now() - startTime) / 1000).toFixed(2);
 
-export default seedStudentProgress;
+  console.log("\n========== STUDENT PROGRESS SEED SUMMARY ==========");
+
+  console.log("Spreadsheet rows processed:", rowsProcessed);
+  console.log("Unique progress records prepared:", pending.size);
+  console.log("Unique progress records upserted:", upsertedCount);
+  console.log("Matched topic entries:", matchedTopicEntries);
+  console.log("Matched evaluation entries:", matchedEvaluationEntries);
+  console.log(
+    "Repeated assessment entries ignored:",
+    duplicateAssessmentEntries,
+  );
+  console.log("Students not found in studentMap:", missingStudents.size);
+  console.log("Invalid phone rows:", invalidPhones.length);
+  console.log("Unmatched topic entries:", unresolvedTopics.length);
+  console.log("Unresolved evaluation entries:", unresolvedEvaluations.length);
+  console.log("Failed database operations:", failedCount);
+  console.log("Elapsed time:", `${elapsedSeconds}s`);
+  console.log("Student progress seeding finished.");
+
+  if (missingStudents.size) {
+    console.warn("Students not found:", [...missingStudents]);
+  }
+
+  if (invalidPhones.length) {
+    console.warn("Invalid phone rows:", invalidPhones);
+  }
+
+  if (unresolvedTopics.length) {
+    console.warn("Unmatched topics:", unresolvedTopics);
+  }
+
+  if (unresolvedEvaluations.length) {
+    console.warn("Evaluations needing manual review:", unresolvedEvaluations);
+  }
+}

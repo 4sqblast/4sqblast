@@ -59,11 +59,21 @@ interface ProgressItem {
   name: string;
   position: number;
   class: ClassInfo;
+  status: "completed" | "current" | "upcoming" | "skipped";
 }
 
-interface ProgressResponse {
-  data: ProgressItem | { type: "completed"; message: string };
+interface NextClassResponse {
+  type: "next";
+  data: {
+    next: ProgressItem | null;
+    topics: ProgressItem[];
+  };
 }
+
+type ProgressResponse =
+  | NextClassResponse
+  | { type: "completed"; message: string }
+  | { type: "error"; message: string };
 
 interface ApiError extends Error {
   status?: number;
@@ -332,10 +342,10 @@ function Feedback({
     <AnimatePresence mode="wait">
       <motion.div
         key={message}
-        initial={{ opacity: 0, y: -12, height: 0 }}
-        animate={{ opacity: 1, y: 0, height: "auto" }}
-        exit={{ opacity: 0, y: -8, height: 0 }}
-        className={`mb-5 flex items-start gap-3 overflow-hidden rounded-2xl border p-4 text-sm ${
+        initial={{ opacity: 0, y: -12 }}
+        animate={{ opacity: 1, y: 0 }}
+        exit={{ opacity: 0, y: -8 }}
+        className={`fixed inset-x-0 top-4 z-[100] mx-auto flex w-[calc(100%-2rem)] max-w-3xl items-start gap-3 rounded-2xl border p-4 text-sm shadow-xl ${
           error
             ? "border-red-200 bg-red-50 text-red-700"
             : "border-emerald-200 bg-emerald-50 text-emerald-700"
@@ -346,7 +356,9 @@ function Feedback({
         ) : (
           <CheckCircle2 size={19} className="mt-0.5 shrink-0" />
         )}
+
         <p className="flex-1 leading-6">{message}</p>
+
         <button
           onClick={onDismiss}
           className="text-current opacity-60 hover:opacity-100"
@@ -443,6 +455,7 @@ export default function AttendancePage() {
   const [status, setStatus] = useState("Student");
 
   const [nextClass, setNextClass] = useState<ProgressItem | null>(null);
+  const [upcomingTopics, setUpcomingTopics] = useState<ProgressItem[]>([]);
   const [completedMessage, setCompletedMessage] = useState("");
 
   const [loading, setLoading] = useState(false);
@@ -496,6 +509,7 @@ export default function AttendancePage() {
     setError("");
     setSuccess("");
     setSelectedTeacherId("");
+    setUpcomingTopics([]);
 
     try {
       const response = await apiRequest<ProgressResponse>(
@@ -505,13 +519,42 @@ export default function AttendancePage() {
           body: JSON.stringify({ phone: studentPhone }),
         },
       );
+      // console.log(response);
 
-      if (response.data.type === "completed") {
+      if (response.type === "error") {
+        setError(response.message || "Unable to retrieve your next class.");
+        setStage("phone");
+        return;
+      }
+
+      if (response.type === "completed") {
         setNextClass(null);
-        setCompletedMessage(response.data.message);
+        setCompletedMessage(
+          response.message || "You have completed the curriculum",
+        );
+        setStage("completed");
+        return;
+      }
+
+      // response.type === "next"
+      const { next, topics = [] } = response.data || {};
+
+      if (!next) {
+        setNextClass(null);
+
+        const safeUpcoming = Array.isArray(topics) ? topics : [];
+
+        setCompletedMessage(
+          safeUpcoming.length
+            ? "No more upcoming topics available."
+            : "You have completed the curriculum",
+        );
+
         setStage("completed");
       } else {
-        setNextClass(response.data as ProgressItem);
+        setNextClass(next as ProgressItem);
+
+        setUpcomingTopics(Array.isArray(topics) ? topics : []);
         setStage("attendance");
       }
 
@@ -612,7 +655,10 @@ export default function AttendancePage() {
     setError("");
 
     try {
-      await apiRequest(API_ENDPOINTS.createProgress, {
+      const response = await apiRequest<{
+        message: string;
+        data: { requestCreated?: boolean };
+      }>(API_ENDPOINTS.createProgress, {
         method: "POST",
         body: JSON.stringify({
           studentPhoneNumber: phone,
@@ -622,9 +668,15 @@ export default function AttendancePage() {
         }),
       });
 
-      setSuccess("Attendance recorded successfully.");
-
-      await fetchNextClass(phone);
+      if (response.data.requestCreated) {
+        setSuccess(
+          response.message ||
+            "Your request to mark attendance for multiple topics on a single Sunday has been submitted and is pending admin approval.",
+        );
+      } else {
+        setSuccess("Attendance recorded successfully.");
+        await fetchNextClass(phone);
+      }
     } catch (err) {
       setError((err as ApiError).message || "Unable to record attendance.");
     } finally {
@@ -970,6 +1022,34 @@ export default function AttendancePage() {
     ? Math.round((answeredQuestions / totalQuestions) * 100)
     : 0;
 
+  const currentCurriculumIndex = useMemo(() => {
+    const curriculum = studentRecord?.curriculum ?? [];
+
+    if (!curriculum.length) return -1;
+
+    // Find the last completed activity in curriculum order.
+    let lastCompletedIndex = -1;
+
+    curriculum.forEach((item, index) => {
+      if (item.completed) {
+        lastCompletedIndex = index;
+      }
+    });
+
+    // Find the first incomplete activity after the last completed one.
+    let nextIndex = curriculum.findIndex(
+      (item, index) => index > lastCompletedIndex && !item.completed,
+    );
+
+    // If there is no incomplete activity after it, fall back
+    // to the first incomplete activity in the curriculum.
+    if (nextIndex === -1) {
+      nextIndex = curriculum.findIndex((item) => !item.completed);
+    }
+
+    return nextIndex;
+  }, [studentRecord]);
+
   // --------------------------------------------------
   // RENDER
   // --------------------------------------------------
@@ -1296,14 +1376,16 @@ export default function AttendancePage() {
                                 className="w-full rounded-2xl border border-slate-200 px-4 py-3.5 text-sm text-slate-800 outline-none transition focus:border-orange-500 focus:ring-4 focus:ring-orange-500/10 bg-white"
                               >
                                 <option value="">Month</option>
-                                {[...Array(12)].map((_, i) => i + 1).map((m) => (
-                                  <option
-                                    key={m}
-                                    value={String(m).padStart(2, "0")}
-                                  >
-                                    {String(m).padStart(2, "0")}
-                                  </option>
-                                ))}
+                                {[...Array(12)]
+                                  .map((_, i) => i + 1)
+                                  .map((m) => (
+                                    <option
+                                      key={m}
+                                      value={String(m).padStart(2, "0")}
+                                    >
+                                      {String(m).padStart(2, "0")}
+                                    </option>
+                                  ))}
                               </select>
 
                               <select
@@ -1312,11 +1394,16 @@ export default function AttendancePage() {
                                 className="w-full rounded-2xl border border-slate-200 px-4 py-3.5 text-sm text-slate-800 outline-none transition focus:border-orange-500 focus:ring-4 focus:ring-orange-500/10 bg-white"
                               >
                                 <option value="">Day</option>
-                                {[...Array(31)].map((_, i) => i + 1).map((d) => (
-                                  <option key={d} value={String(d).padStart(2, "0")}>
-                                    {String(d).padStart(2, "0")}
-                                  </option>
-                                ))}
+                                {[...Array(31)]
+                                  .map((_, i) => i + 1)
+                                  .map((d) => (
+                                    <option
+                                      key={d}
+                                      value={String(d).padStart(2, "0")}
+                                    >
+                                      {String(d).padStart(2, "0")}
+                                    </option>
+                                  ))}
                               </select>
                             </div>
                           </div>
@@ -1411,6 +1498,71 @@ export default function AttendancePage() {
                           </div>
                         </div>
                       </motion.div>
+
+                      {/* UPCOMING TOPICS SCROLLABLE LIST */}
+                      {upcomingTopics.length > 0 && (
+                        <Panel className="mb-4">
+                          <div className="flex items-center justify-between mb-3">
+                            <SectionLabel>UPCOMING TOPICS</SectionLabel>
+                            <p className="text-xs text-slate-500">
+                              Select any upcoming topic in your class
+                            </p>
+                          </div>
+                          <div className="overflow-x-auto pb-2 scrollbar-hide">
+                            <div className="flex gap-3 min-w-max">
+                              {upcomingTopics.map((topic) => {
+                                const isSelected = topic.id === nextClass?.id;
+
+                                const statusStyles = {
+                                  completed:
+                                    "border-emerald-200 bg-emerald-50 text-emerald-700",
+                                  current:
+                                    "border-orange-300 bg-orange-50 text-orange-700",
+                                  skipped:
+                                    "border-amber-200 bg-amber-50 text-amber-700",
+                                  upcoming:
+                                    "border-slate-200 bg-white text-slate-600",
+                                };
+
+                                const statusLabels = {
+                                  completed: "Completed",
+                                  current: "Current",
+                                  skipped: "Skipped",
+                                  upcoming: "Upcoming",
+                                };
+
+                                return (
+                                  <button
+                                    key={topic.id}
+                                    onClick={() => {
+                                      setNextClass(topic);
+                                      setSelectedTeacherId("");
+                                    }}
+                                    className={`flex flex-col items-center gap-2 rounded-2xl border px-4 py-3 text-sm transition min-w-[150px] ${
+                                      isSelected
+                                        ? "border-orange-500 ring-2 ring-orange-200"
+                                        : "hover:border-orange-300"
+                                    } ${statusStyles[topic.status]}`}
+                                  >
+                                    <span className="text-[10px] font-bold uppercase tracking-wider">
+                                      {statusLabels[topic.status]}
+                                    </span>
+
+                                    <p className="font-medium text-center leading-5">
+                                      {topic.name}
+                                    </p>
+
+                                    <p className="text-[10px] opacity-70 text-center">
+                                      Position {topic.position} ·{" "}
+                                      {topic.class.title}
+                                    </p>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        </Panel>
+                      )}
 
                       {/* CLASS INFORMATION */}
 
@@ -1510,10 +1662,7 @@ export default function AttendancePage() {
                             {nextClass.class.teachers?.length ? (
                               <optgroup label="Class teachers">
                                 {nextClass.class.teachers.map((teacher) => (
-                                  <option
-                                    key={teacher._id}
-                                    value={teacher._id}
-                                  >
+                                  <option key={teacher._id} value={teacher._id}>
                                     {teacher.name}
                                   </option>
                                 ))}
@@ -1794,6 +1943,21 @@ export default function AttendancePage() {
 
                               const teacher = item.studentProgress?.teacher;
 
+                              const itemStatus = item.completed
+                                ? "COMPLETED"
+                                : index === currentCurriculumIndex
+                                  ? "CURRENT"
+                                  : index < currentCurriculumIndex
+                                    ? "SKIPPED"
+                                    : "UPCOMING";
+
+                              const statusStyles = {
+                                COMPLETED: "bg-orange-100 text-orange-800",
+                                CURRENT: "bg-purple-100 text-purple-800",
+                                SKIPPED: "bg-amber-100 text-amber-800",
+                                UPCOMING: "bg-slate-100 text-slate-500",
+                              };
+
                               return (
                                 <motion.div
                                   key={`${item.type}-${item._id}`}
@@ -1839,15 +2003,9 @@ export default function AttendancePage() {
                                         </span>
 
                                         <span
-                                          className={`rounded-full px-2.5 py-1 text-[9px] font-black ${
-                                            item.completed
-                                              ? "bg-orange-100 text-orange-800"
-                                              : "bg-slate-100 text-slate-500"
-                                          }`}
+                                          className={`rounded-full px-2.5 py-1 text-[9px] font-black ${statusStyles[itemStatus]}`}
                                         >
-                                          {item.completed
-                                            ? "COMPLETED"
-                                            : "UPCOMING"}
+                                          {itemStatus}
                                         </span>
                                       </div>
 
@@ -2117,9 +2275,8 @@ export default function AttendancePage() {
                                       {question.question}
                                     </p>
                                     <p className="text-[10px] text-slate-400">
-                                      Objective ·{" "}
-                                      {result?.score ?? 0}/{result?.maxScore ??
-                                        1} mark
+                                      Objective · {result?.score ?? 0}/
+                                      {result?.maxScore ?? 1} mark
                                     </p>
                                     {selectedOptionTexts.length ? (
                                       <p className="mt-1 text-xs text-slate-500">
@@ -2163,14 +2320,12 @@ export default function AttendancePage() {
                                       {question.question}
                                     </p>
                                     <p className="text-[10px] text-slate-400">
-                                      Theory ·{" "}
-                                      {result?.score ?? 0}/{result?.maxScore ??
-                                        2} marks
+                                      Theory · {result?.score ?? 0}/
+                                      {result?.maxScore ?? 2} marks
                                     </p>
                                     {result?.submittedAnswer ? (
                                       <p className="mt-1 text-xs text-slate-500">
-                                        Your answer:{" "}
-                                        {result.submittedAnswer}
+                                        Your answer: {result.submittedAnswer}
                                       </p>
                                     ) : (
                                       <p className="mt-1 text-xs text-slate-500">
