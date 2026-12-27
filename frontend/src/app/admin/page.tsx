@@ -645,7 +645,7 @@ export default function AdminPage() {
     stats?.byDate.reduce((sum: number, d: { total: number }) => sum + d.total, 0) ?? 0;
 
   return (
-    <main className="min-h-screen w-full overflow-x-hidden bg-slate-50 px-3 py-5 sm:px-6 sm:py-8 lg:px-8">
+    <main className="min-h-screen w-full overflow-x-hidden bg-slate-50 px-3 pt-24 pb-5 sm:px-6 sm:pt-28 sm:pb-8 lg:px-8">
       <div className="mx-auto w-full max-w-7xl min-w-0">
         {!authenticated ? (
           <div className="mx-auto mt-12 w-full max-w-md sm:mt-20">
